@@ -1,0 +1,26 @@
+{
+  "id": "level_011",
+  "name": "Gravity Well",
+  "world": 3,
+  "par_time_sec": 28,
+  "par_swipe_count": 5,
+  "grid_width": 36,
+  "grid_height": 64,
+  "start_gravity": "DOWN",
+  "ball_spawn": { "x": 18, "y": 60 },
+  "goal": { "x": 17, "y": 2, "width": 2, "height": 2 },
+  "obstacles": [
+    { "type": "SOLID_BLOCK", "x": 6, "y": 48, "width": 10, "height": 2 },
+    { "type": "SOLID_BLOCK", "x": 20, "y": 48, "width": 10, "height": 2 },
+    { "type": "SOLID_BLOCK", "x": 6, "y": 32, "width": 10, "height": 2 },
+    { "type": "SOLID_BLOCK", "x": 20, "y": 32, "width": 10, "height": 2 },
+    { "type": "SOLID_BLOCK", "x": 6, "y": 16, "width": 10, "height": 2 },
+    { "type": "SOLID_BLOCK", "x": 20, "y": 16, "width": 10, "height": 2 },
+    { "type": "GRAVITY_CHANGER", "x": 2, "y": 54, "width": 2, "height": 2, "direction": "RIGHT" },
+    { "type": "GRAVITY_CHANGER", "x": 32, "y": 42, "width": 2, "height": 2, "direction": "LEFT" },
+    { "type": "GRAVITY_CHANGER", "x": 2, "y": 26, "width": 2, "height": 2, "direction": "RIGHT" },
+    { "type": "GRAVITY_CHANGER", "x": 32, "y": 10, "width": 2, "height": 2, "direction": "DOWN" },
+    { "type": "SPIKE", "x": 16, "y": 50, "width": 4, "height": 2 },
+    { "type": "SPIKE", "x": 16, "y": 34, "width": 4, "height": 2 }
+  ]
+}

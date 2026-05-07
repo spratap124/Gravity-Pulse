@@ -1,0 +1,243 @@
+package com.gravityshift.core.game.screens
+
+import com.badlogic.gdx.Gdx
+import com.badlogic.gdx.InputAdapter
+import com.badlogic.gdx.InputMultiplexer
+import com.badlogic.gdx.ScreenAdapter
+import com.badlogic.gdx.graphics.OrthographicCamera
+import com.badlogic.gdx.physics.box2d.World
+import com.badlogic.gdx.utils.viewport.FitViewport
+import com.gravityshift.core.GravityShiftGame
+import com.gravityshift.core.game.audio.AudioManager
+import com.gravityshift.core.game.audio.SfxType
+import com.gravityshift.core.game.config.GameConstants
+import com.gravityshift.core.game.entities.BallEntity
+import com.gravityshift.core.game.entities.GameEntity
+import com.gravityshift.core.game.events.EventBus
+import com.gravityshift.core.game.events.GameEvent
+import com.gravityshift.core.game.gravity.GravityManager
+import com.gravityshift.core.game.haptics.HapticsProvider
+import com.gravityshift.core.game.input.SwipeManager
+import com.gravityshift.core.game.levels.FallbackLevelRepository
+import com.gravityshift.core.game.levels.LevelRepository
+import com.gravityshift.core.game.levels.PlayableLevel
+import com.gravityshift.core.game.persistence.SaveManager
+import com.gravityshift.core.game.physics.GameplayContactListener
+import com.gravityshift.core.game.physics.WorldFactory
+import com.gravityshift.core.game.rendering.GameRenderer
+import com.gravityshift.core.game.rendering.HudButton
+import com.gravityshift.core.game.rendering.HudRenderer
+import com.gravityshift.core.game.state.GameSession
+import com.gravityshift.core.game.state.GameState
+
+class GameplayScreen(
+    private val game: GravityShiftGame,
+    private val levelId: String,
+    private val audioManager: AudioManager,
+    private val saveManager: SaveManager,
+    private val haptics: HapticsProvider
+) : ScreenAdapter() {
+
+    private val camera = OrthographicCamera()
+    private val viewport = FitViewport(36f, 64f, camera)
+    private val eventBus = EventBus()
+    private val swipeManager = SwipeManager()
+    private val session = GameSession(state = GameState.PLAYING)
+    private val gameRenderer = GameRenderer(camera)
+    private val hudRenderer = HudRenderer()
+
+    private val level: PlayableLevel = runCatching {
+        LevelRepository.loadLevel(levelId)
+    }.getOrElse { FallbackLevelRepository.fallbackLevel() }
+
+    private lateinit var world: World
+    private lateinit var gravityManager: GravityManager
+    private lateinit var ball: BallEntity
+    private var entities = listOf<GameEntity>()
+
+    private var accumulator = 0f
+
+    private val buttonHandler = object : InputAdapter() {
+        override fun touchDown(screenX: Int, screenY: Int, pointer: Int, button: Int): Boolean {
+            val hit = hudRenderer.hitTest(screenX.toFloat(), screenY.toFloat()) ?: return false
+
+            when (hit) {
+                HudButton.PAUSE -> {
+                    if (session.state == GameState.PLAYING) {
+                        session.state = GameState.PAUSED
+                        audioManager.play(SfxType.BUTTON_CLICK)
+                    }
+                }
+                HudButton.RESUME -> {
+                    if (session.state == GameState.PAUSED) {
+                        session.state = GameState.PLAYING
+                        audioManager.play(SfxType.BUTTON_CLICK)
+                    }
+                }
+                HudButton.RETRY -> {
+                    audioManager.play(SfxType.BUTTON_CLICK)
+                    restartLevel()
+                }
+                HudButton.NEXT_LEVEL -> {
+                    audioManager.play(SfxType.BUTTON_CLICK)
+                    advanceLevel()
+                }
+                HudButton.BACK_TO_MENU -> {
+                    audioManager.play(SfxType.BUTTON_CLICK)
+                    game.showLevelSelect()
+                }
+            }
+            return true
+        }
+    }
+
+    init {
+        subscribeEvents()
+        initWorld()
+    }
+
+    override fun show() {
+        Gdx.input.inputProcessor = InputMultiplexer(buttonHandler, swipeManager)
+    }
+
+    override fun render(delta: Float) {
+        val clamped = delta.coerceAtMost(0.05f)
+
+        if (session.state == GameState.PLAYING) {
+            processInput()
+            stepPhysics(clamped)
+            updateEntities(clamped)
+            eventBus.flush()
+        }
+
+        gameRenderer.begin()
+        gameRenderer.renderBackground(level.meta.gridWidth.toFloat(), level.meta.gridHeight.toFloat())
+        gameRenderer.renderEntities(entities, ball)
+        hudRenderer.render(session, level.meta.name, level.meta.parSwipeCount)
+    }
+
+    override fun resize(width: Int, height: Int) {
+        viewport.update(width, height, true)
+    }
+
+    override fun hide() {
+        Gdx.input.inputProcessor = null
+    }
+
+    override fun dispose() {
+        gameRenderer.dispose()
+        hudRenderer.dispose()
+        world.dispose()
+        eventBus.clear()
+    }
+
+    private fun subscribeEvents() {
+        eventBus.subscribe<GameEvent.BallDeath> {
+            session.state = GameState.GAME_OVER
+            audioManager.play(SfxType.DEATH)
+            if (saveManager.hapticsEnabled) haptics.strongPulse()
+        }
+        eventBus.subscribe<GameEvent.LevelCompleted> {
+            session.state = GameState.LEVEL_COMPLETE
+            audioManager.play(SfxType.LEVEL_COMPLETE)
+            if (saveManager.hapticsEnabled) haptics.triplePulse()
+            saveResults()
+        }
+        eventBus.subscribe<GameEvent.GravityChangerHit> { event ->
+            if (gravityManager.setDirection(event.direction)) {
+                session.gravityDirection = event.direction
+                audioManager.play(SfxType.GRAVITY_CHANGE)
+                if (saveManager.hapticsEnabled) haptics.doublePulse()
+            }
+        }
+        eventBus.subscribe<GameEvent.BouncePadHit> {
+            audioManager.play(SfxType.BOUNCE)
+            val vel = ball.body.linearVelocity
+            ball.body.linearVelocity = vel.scl(-1.5f, -1.5f)
+            if (saveManager.hapticsEnabled) haptics.lightPulse()
+        }
+    }
+
+    private fun initWorld() {
+        world = World(level.meta.startGravity.toVector(GameConstants.GRAVITY_MAGNITUDE), true)
+        gravityManager = GravityManager(world, GameConstants.GRAVITY_MAGNITUDE)
+        gravityManager.forceDirection(level.meta.startGravity)
+        session.gravityDirection = level.meta.startGravity
+
+        val spawned = WorldFactory.spawnFromLevel(world, level)
+        ball = spawned.ball
+        entities = spawned.entities
+
+        world.setContactListener(GameplayContactListener(eventBus))
+
+        viewport.setWorldSize(level.meta.gridWidth.toFloat(), level.meta.gridHeight.toFloat())
+        viewport.update(Gdx.graphics.width, Gdx.graphics.height, true)
+        camera.position.set(level.meta.gridWidth / 2f, level.meta.gridHeight / 2f, 0f)
+        camera.update()
+    }
+
+    private fun processInput() {
+        swipeManager.consumeSwipeDirection()?.let { dir ->
+            if (gravityManager.setDirection(dir)) {
+                session.gravityDirection = dir
+                session.swipeCount++
+                eventBus.post(GameEvent.GravityChanged(gravityManager.currentDirection, dir))
+                audioManager.play(SfxType.SWIPE)
+                if (saveManager.hapticsEnabled) haptics.lightPulse()
+            }
+        }
+    }
+
+    private fun stepPhysics(delta: Float) {
+        accumulator += delta
+        while (accumulator >= GameConstants.FIXED_TIMESTEP) {
+            world.step(GameConstants.FIXED_TIMESTEP, GameConstants.VELOCITY_ITERATIONS, GameConstants.POSITION_ITERATIONS)
+            accumulator -= GameConstants.FIXED_TIMESTEP
+            session.timerSec += GameConstants.FIXED_TIMESTEP
+        }
+    }
+
+    private fun updateEntities(delta: Float) {
+        ball.update(delta)
+        for (entity in entities) {
+            entity.update(delta)
+        }
+    }
+
+    private fun restartLevel() {
+        world.dispose()
+        accumulator = 0f
+        session.state = GameState.PLAYING
+        session.timerSec = 0f
+        session.swipeCount = 0
+        eventBus.clear()
+        subscribeEvents()
+        initWorld()
+        Gdx.input.inputProcessor = InputMultiplexer(buttonHandler, swipeManager)
+    }
+
+    private fun advanceLevel() {
+        val currentNum = levelId.removePrefix("level_").toIntOrNull() ?: 1
+        val nextId = "level_%03d".format(currentNum + 1)
+        val nextFile = Gdx.files.internal("levels/$nextId.json")
+        if (nextFile.exists()) {
+            game.startLevel(nextId)
+        } else {
+            game.showLevelSelect()
+        }
+    }
+
+    private fun saveResults() {
+        saveManager.setBestTime(levelId, session.timerSec)
+        saveManager.setBestSwipes(levelId, session.swipeCount)
+        val stars = saveManager.calculateStars(
+            levelId, session.timerSec, session.swipeCount,
+            level.meta.parTimeSec, level.meta.parSwipeCount
+        )
+        saveManager.setStars(levelId, stars)
+        val currentNum = levelId.removePrefix("level_").toIntOrNull() ?: 1
+        if (currentNum >= saveManager.highestUnlockedLevel) {
+            saveManager.highestUnlockedLevel = currentNum + 1
+        }
+    }
+}

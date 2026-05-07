@@ -1,0 +1,22 @@
+{
+  "id": "level_008",
+  "name": "Sidewinder",
+  "world": 2,
+  "par_time_sec": 25,
+  "par_swipe_count": 6,
+  "grid_width": 36,
+  "grid_height": 64,
+  "start_gravity": "RIGHT",
+  "ball_spawn": { "x": 4, "y": 58 },
+  "goal": { "x": 30, "y": 4, "width": 2, "height": 2 },
+  "obstacles": [
+    { "type": "SOLID_BLOCK", "x": 14, "y": 52, "width": 2, "height": 12 },
+    { "type": "SOLID_BLOCK", "x": 22, "y": 36, "width": 2, "height": 16 },
+    { "type": "SOLID_BLOCK", "x": 14, "y": 16, "width": 2, "height": 16 },
+    { "type": "SPIKE", "x": 16, "y": 56, "width": 2, "height": 2 },
+    { "type": "SPIKE", "x": 20, "y": 40, "width": 2, "height": 2 },
+    { "type": "SPIKE", "x": 16, "y": 24, "width": 2, "height": 2 },
+    { "type": "GRAVITY_CHANGER", "x": 30, "y": 48, "width": 2, "height": 2, "direction": "DOWN" },
+    { "type": "GRAVITY_CHANGER", "x": 4, "y": 32, "width": 2, "height": 2, "direction": "RIGHT" }
+  ]
+}

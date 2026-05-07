@@ -1,0 +1,21 @@
+{
+  "id": "level_004",
+  "name": "Moving Maze",
+  "world": 1,
+  "par_time_sec": 30,
+  "par_swipe_count": 6,
+  "grid_width": 36,
+  "grid_height": 64,
+  "start_gravity": "DOWN",
+  "ball_spawn": { "x": 4, "y": 58 },
+  "goal": { "x": 30, "y": 4, "width": 2, "height": 2 },
+  "obstacles": [
+    { "type": "SOLID_BLOCK", "x": 10, "y": 48, "width": 16, "height": 2 },
+    { "type": "MOVING_PLATFORM", "x": 6, "y": 36, "width": 8, "height": 2, "end_x": 22, "end_y": 36, "speed": 3 },
+    { "type": "SOLID_BLOCK", "x": 10, "y": 24, "width": 16, "height": 2 },
+    { "type": "MOVING_PLATFORM", "x": 22, "y": 12, "width": 8, "height": 2, "end_x": 6, "end_y": 12, "speed": 4 },
+    { "type": "SPIKE", "x": 17, "y": 50, "width": 2, "height": 2 },
+    { "type": "SPIKE", "x": 17, "y": 26, "width": 2, "height": 2 },
+    { "type": "BLADE", "x": 15, "y": 38, "width": 4, "height": 4, "radius": 2.5, "angular_speed": 4 }
+  ]
+}

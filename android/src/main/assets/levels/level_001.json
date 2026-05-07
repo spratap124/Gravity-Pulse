@@ -1,0 +1,16 @@
+{
+  "id": "level_001",
+  "name": "First Fall",
+  "world": 1,
+  "par_time_sec": 15,
+  "par_swipe_count": 2,
+  "grid_width": 36,
+  "grid_height": 64,
+  "start_gravity": "DOWN",
+  "ball_spawn": { "x": 4, "y": 56 },
+  "goal": { "x": 31, "y": 4, "width": 2, "height": 2 },
+  "obstacles": [
+    { "type": "SOLID_BLOCK", "x": 10, "y": 26, "width": 4, "height": 2 },
+    { "type": "SPIKE", "x": 18, "y": 32, "width": 2, "height": 2 }
+  ]
+}

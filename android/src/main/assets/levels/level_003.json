@@ -1,0 +1,22 @@
+{
+  "id": "level_003",
+  "name": "Gravity Flip",
+  "world": 1,
+  "par_time_sec": 25,
+  "par_swipe_count": 5,
+  "grid_width": 36,
+  "grid_height": 64,
+  "start_gravity": "DOWN",
+  "ball_spawn": { "x": 4, "y": 58 },
+  "goal": { "x": 4, "y": 4, "width": 2, "height": 2 },
+  "obstacles": [
+    { "type": "SOLID_BLOCK", "x": 0, "y": 48, "width": 28, "height": 2 },
+    { "type": "SOLID_BLOCK", "x": 8, "y": 36, "width": 28, "height": 2 },
+    { "type": "SOLID_BLOCK", "x": 0, "y": 24, "width": 28, "height": 2 },
+    { "type": "SOLID_BLOCK", "x": 8, "y": 12, "width": 28, "height": 2 },
+    { "type": "SPIKE", "x": 14, "y": 50, "width": 2, "height": 2 },
+    { "type": "SPIKE", "x": 22, "y": 38, "width": 2, "height": 2 },
+    { "type": "SPIKE", "x": 14, "y": 26, "width": 2, "height": 2 },
+    { "type": "GRAVITY_CHANGER", "x": 30, "y": 50, "width": 2, "height": 2, "direction": "LEFT" }
+  ]
+}

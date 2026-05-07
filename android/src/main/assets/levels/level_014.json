@@ -1,0 +1,30 @@
+{
+  "id": "level_014",
+  "name": "Pinball",
+  "world": 3,
+  "par_time_sec": 32,
+  "par_swipe_count": 8,
+  "grid_width": 36,
+  "grid_height": 64,
+  "start_gravity": "DOWN",
+  "ball_spawn": { "x": 4, "y": 60 },
+  "goal": { "x": 32, "y": 58, "width": 2, "height": 2 },
+  "obstacles": [
+    { "type": "SOLID_BLOCK", "x": 10, "y": 52, "width": 4, "height": 2 },
+    { "type": "SOLID_BLOCK", "x": 22, "y": 52, "width": 4, "height": 2 },
+    { "type": "SOLID_BLOCK", "x": 16, "y": 40, "width": 4, "height": 2 },
+    { "type": "SOLID_BLOCK", "x": 8, "y": 28, "width": 4, "height": 2 },
+    { "type": "SOLID_BLOCK", "x": 24, "y": 28, "width": 4, "height": 2 },
+    { "type": "SOLID_BLOCK", "x": 16, "y": 16, "width": 4, "height": 2 },
+    { "type": "BOUNCE_PAD", "x": 2, "y": 46, "width": 3, "height": 1.5 },
+    { "type": "BOUNCE_PAD", "x": 31, "y": 46, "width": 3, "height": 1.5 },
+    { "type": "BOUNCE_PAD", "x": 2, "y": 22, "width": 3, "height": 1.5 },
+    { "type": "BOUNCE_PAD", "x": 31, "y": 22, "width": 3, "height": 1.5 },
+    { "type": "BOUNCE_PAD", "x": 16, "y": 8, "width": 3, "height": 1.5 },
+    { "type": "SPIKE", "x": 16, "y": 54, "width": 4, "height": 2 },
+    { "type": "SPIKE", "x": 10, "y": 42, "width": 2, "height": 2 },
+    { "type": "SPIKE", "x": 24, "y": 42, "width": 2, "height": 2 },
+    { "type": "BLADE", "x": 17, "y": 34, "width": 4, "height": 4, "radius": 2, "angular_speed": 4 },
+    { "type": "GRAVITY_CHANGER", "x": 16, "y": 2, "width": 2, "height": 2, "direction": "UP" }
+  ]
+}

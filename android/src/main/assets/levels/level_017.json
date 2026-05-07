@@ -1,0 +1,31 @@
+{
+  "id": "level_017",
+  "name": "Freefall",
+  "world": 4,
+  "par_time_sec": 28,
+  "par_swipe_count": 9,
+  "grid_width": 36,
+  "grid_height": 64,
+  "start_gravity": "DOWN",
+  "ball_spawn": { "x": 18, "y": 60 },
+  "goal": { "x": 17, "y": 2, "width": 2, "height": 2 },
+  "obstacles": [
+    { "type": "SOLID_BLOCK", "x": 4, "y": 54, "width": 6, "height": 1.5 },
+    { "type": "SOLID_BLOCK", "x": 26, "y": 54, "width": 6, "height": 1.5 },
+    { "type": "SOLID_BLOCK", "x": 8, "y": 46, "width": 6, "height": 1.5 },
+    { "type": "SOLID_BLOCK", "x": 22, "y": 46, "width": 6, "height": 1.5 },
+    { "type": "SOLID_BLOCK", "x": 4, "y": 38, "width": 6, "height": 1.5 },
+    { "type": "SOLID_BLOCK", "x": 26, "y": 38, "width": 6, "height": 1.5 },
+    { "type": "SOLID_BLOCK", "x": 8, "y": 30, "width": 6, "height": 1.5 },
+    { "type": "SOLID_BLOCK", "x": 22, "y": 30, "width": 6, "height": 1.5 },
+    { "type": "SOLID_BLOCK", "x": 4, "y": 22, "width": 6, "height": 1.5 },
+    { "type": "SOLID_BLOCK", "x": 26, "y": 22, "width": 6, "height": 1.5 },
+    { "type": "SOLID_BLOCK", "x": 12, "y": 14, "width": 12, "height": 1.5 },
+    { "type": "SPIKE", "x": 16, "y": 55.5, "width": 4, "height": 2 },
+    { "type": "SPIKE", "x": 16, "y": 47.5, "width": 4, "height": 2 },
+    { "type": "SPIKE", "x": 16, "y": 39.5, "width": 4, "height": 2 },
+    { "type": "SPIKE", "x": 16, "y": 31.5, "width": 4, "height": 2 },
+    { "type": "SPIKE", "x": 16, "y": 23.5, "width": 4, "height": 2 },
+    { "type": "BLADE", "x": 17, "y": 8, "width": 4, "height": 4, "radius": 2.5, "angular_speed": 5 }
+  ]
+}

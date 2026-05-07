@@ -1,0 +1,19 @@
+{
+  "id": "level_002",
+  "name": "Zigzag",
+  "world": 1,
+  "par_time_sec": 20,
+  "par_swipe_count": 4,
+  "grid_width": 36,
+  "grid_height": 64,
+  "start_gravity": "DOWN",
+  "ball_spawn": { "x": 4, "y": 58 },
+  "goal": { "x": 30, "y": 4, "width": 2, "height": 2 },
+  "obstacles": [
+    { "type": "SOLID_BLOCK", "x": 0, "y": 44, "width": 24, "height": 2 },
+    { "type": "SOLID_BLOCK", "x": 12, "y": 28, "width": 24, "height": 2 },
+    { "type": "SPIKE", "x": 16, "y": 46, "width": 2, "height": 2 },
+    { "type": "SPIKE", "x": 20, "y": 30, "width": 2, "height": 2 },
+    { "type": "SOLID_BLOCK", "x": 0, "y": 12, "width": 24, "height": 2 }
+  ]
+}

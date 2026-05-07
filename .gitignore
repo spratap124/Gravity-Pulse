@@ -1,0 +1,16 @@
+/.gradle/
+/build/
+**/build/
+**/bin/
+/.idea/
+local.properties
+*.iml
+*.hprof
+*.log
+
+# Native libs extracted during build
+android/src/main/jniLibs/
+
+# OS files
+.DS_Store
+Thumbs.db

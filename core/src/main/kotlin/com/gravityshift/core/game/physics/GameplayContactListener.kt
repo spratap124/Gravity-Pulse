@@ -1,0 +1,42 @@
+package com.gravityshift.core.game.physics
+
+import com.badlogic.gdx.physics.box2d.Contact
+import com.badlogic.gdx.physics.box2d.ContactImpulse
+import com.badlogic.gdx.physics.box2d.ContactListener
+import com.badlogic.gdx.physics.box2d.Manifold
+import com.gravityshift.core.game.events.EventBus
+import com.gravityshift.core.game.events.GameEvent
+
+class GameplayContactListener(
+    private val eventBus: EventBus
+) : ContactListener {
+
+    override fun beginContact(contact: Contact) {
+        val tagA = contact.fixtureA.body.userData as? BodyTag ?: return
+        val tagB = contact.fixtureB.body.userData as? BodyTag ?: return
+        val (_, other) = orderBallFirst(tagA, tagB) ?: return
+
+        when (other) {
+            is BodyTag.Hazard -> eventBus.post(GameEvent.BallDeath)
+            is BodyTag.Goal -> eventBus.post(GameEvent.LevelCompleted(0f, 0))
+            is BodyTag.GravityChanger -> eventBus.post(GameEvent.GravityChangerHit(other.direction))
+            is BodyTag.BouncePad -> {
+                val pos = contact.fixtureA.body.position
+                eventBus.post(GameEvent.BouncePadHit(pos.x, pos.y))
+            }
+            else -> {}
+        }
+    }
+
+    override fun endContact(contact: Contact) = Unit
+    override fun preSolve(contact: Contact, oldManifold: Manifold) = Unit
+    override fun postSolve(contact: Contact, impulse: ContactImpulse) = Unit
+
+    private fun orderBallFirst(a: BodyTag, b: BodyTag): Pair<BodyTag.Ball, BodyTag>? {
+        return when {
+            a is BodyTag.Ball -> a to b
+            b is BodyTag.Ball -> b to a
+            else -> null
+        }
+    }
+}

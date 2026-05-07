@@ -1,0 +1,86 @@
+plugins {
+    id("com.android.application")
+    kotlin("android")
+}
+
+val natives by configurations.creating
+
+android {
+    namespace = "com.gravityshift.android"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "com.gravityshift.android"
+        minSdk = 26
+        targetSdk = 35
+        versionCode = 1
+        versionName = "0.1.0"
+    }
+
+    buildTypes {
+        getByName("release") {
+            isMinifyEnabled = false
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+
+    sourceSets {
+        getByName("main") {
+            jniLibs.srcDirs("src/main/jniLibs")
+        }
+    }
+}
+
+tasks.register("copyNatives") {
+    doLast {
+        val jniLibsDir = file("src/main/jniLibs")
+        jniLibsDir.mkdirs()
+        natives.files.forEach { jar ->
+            val abi = when {
+                jar.name.contains("arm64-v8a") -> "arm64-v8a"
+                jar.name.contains("armeabi-v7a") -> "armeabi-v7a"
+                jar.name.contains("x86_64") -> "x86_64"
+                jar.name.contains("x86") -> "x86"
+                else -> null
+            }
+            if (abi != null) {
+                copy {
+                    from(zipTree(jar))
+                    into(file("$jniLibsDir/$abi"))
+                    include("*.so")
+                }
+            }
+        }
+    }
+}
+
+tasks.matching { it.name == "preBuild" }.configureEach {
+    dependsOn("copyNatives")
+}
+
+dependencies {
+    implementation(project(":core"))
+    implementation("androidx.core:core-ktx:1.13.1")
+    implementation("com.badlogicgames.gdx:gdx-backend-android:1.14.0")
+    natives("com.badlogicgames.gdx:gdx-platform:1.14.0:natives-armeabi-v7a")
+    natives("com.badlogicgames.gdx:gdx-platform:1.14.0:natives-arm64-v8a")
+    natives("com.badlogicgames.gdx:gdx-platform:1.14.0:natives-x86")
+    natives("com.badlogicgames.gdx:gdx-platform:1.14.0:natives-x86_64")
+    implementation("com.badlogicgames.gdx:gdx-box2d:1.14.0")
+    natives("com.badlogicgames.gdx:gdx-box2d-platform:1.14.0:natives-armeabi-v7a")
+    natives("com.badlogicgames.gdx:gdx-box2d-platform:1.14.0:natives-arm64-v8a")
+    natives("com.badlogicgames.gdx:gdx-box2d-platform:1.14.0:natives-x86")
+    natives("com.badlogicgames.gdx:gdx-box2d-platform:1.14.0:natives-x86_64")
+}
