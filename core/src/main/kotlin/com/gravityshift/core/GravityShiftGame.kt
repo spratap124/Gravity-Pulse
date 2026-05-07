@@ -9,14 +9,15 @@ import com.gravityshift.core.game.persistence.SaveManager
 import com.gravityshift.core.game.screens.*
 
 class GravityShiftGame(
-    val haptics: HapticsProvider = NoOpHapticsProvider()
+    val haptics: HapticsProvider = NoOpHapticsProvider(),
+    val debugMode: Boolean = false
 ) : Game() {
 
     val saveManager = SaveManager()
     val audioManager = AudioManager()
     val safeInsets = SafeInsets()
 
-    private val totalLevels = 20
+    private val totalLevels = 51
 
     override fun create() {
         saveManager.init()

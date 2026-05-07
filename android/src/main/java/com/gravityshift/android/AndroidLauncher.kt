@@ -10,6 +10,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.badlogic.gdx.backends.android.AndroidApplication
 import com.badlogic.gdx.backends.android.AndroidApplicationConfiguration
+import com.gravityshift.android.BuildConfig
 import com.gravityshift.core.GravityShiftGame
 
 class AndroidLauncher : AndroidApplication() {
@@ -29,7 +30,7 @@ class AndroidLauncher : AndroidApplication() {
             useCompass = false
         }
         val haptics = AndroidHapticsProvider(this)
-        game = GravityShiftGame(haptics)
+        game = GravityShiftGame(haptics, debugMode = BuildConfig.DEBUG)
         initialize(game, config)
 
         val decorView = window.decorView

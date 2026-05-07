@@ -12,4 +12,5 @@ sealed class GameEvent {
     data object RestartRequested : GameEvent()
     data class BouncePadHit(val x: Float, val y: Float) : GameEvent()
     data class GravityChangerHit(val direction: GravityDirection) : GameEvent()
+    data class PortalEntered(val pairId: String) : GameEvent()
 }

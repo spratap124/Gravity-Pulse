@@ -1,0 +1,27 @@
+{
+  "id": "level_022",
+  "name": "Portal Hop",
+  "world": 5,
+  "par_time_sec": 20,
+  "par_swipe_count": 4,
+  "grid_width": 36,
+  "grid_height": 64,
+  "start_gravity": "DOWN",
+  "ball_spawn": { "x": 4, "y": 60 },
+  "goal": { "x": 32, "y": 4, "width": 2, "height": 2 },
+  "obstacles": [
+    { "type": "SOLID_BLOCK", "x": 1, "y": 50, "width": 14, "height": 2 },
+    { "type": "SOLID_BLOCK", "x": 21, "y": 50, "width": 14, "height": 2 },
+
+    { "type": "SOLID_BLOCK", "x": 16, "y": 28, "width": 2, "height": 26 },
+
+    { "type": "SOLID_BLOCK", "x": 20, "y": 28, "width": 15, "height": 2 },
+
+    { "type": "PORTAL", "x": 12, "y": 52, "width": 3, "height": 3, "radius": 1.5, "pair_id": "P1" },
+    { "type": "PORTAL", "x": 22, "y": 52, "width": 3, "height": 3, "radius": 1.5, "pair_id": "P1" },
+
+    { "type": "SPIKE", "x": 7, "y": 52, "width": 2, "height": 1.5 },
+    { "type": "SPIKE", "x": 28, "y": 52, "width": 2, "height": 1.5 },
+    { "type": "SPIKE", "x": 25, "y": 30, "width": 2, "height": 1.5 }
+  ]
+}

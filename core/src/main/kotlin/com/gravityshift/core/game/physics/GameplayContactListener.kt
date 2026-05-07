@@ -24,6 +24,7 @@ class GameplayContactListener(
                 val pos = contact.fixtureA.body.position
                 eventBus.post(GameEvent.BouncePadHit(pos.x, pos.y))
             }
+            is BodyTag.Portal -> eventBus.post(GameEvent.PortalEntered(other.pairId))
             else -> {}
         }
     }

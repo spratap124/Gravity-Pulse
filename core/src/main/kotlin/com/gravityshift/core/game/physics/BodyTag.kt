@@ -9,4 +9,5 @@ sealed class BodyTag {
     data object Solid : BodyTag()
     data object BouncePad : BodyTag()
     data class GravityChanger(val direction: GravityDirection) : BodyTag()
+    data class Portal(val pairId: String) : BodyTag()
 }

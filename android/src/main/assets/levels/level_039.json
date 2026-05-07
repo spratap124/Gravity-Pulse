@@ -1,0 +1,40 @@
+{
+  "id": "level_039",
+  "name": "Gravity Funnel",
+  "world": 7,
+  "par_time_sec": 35,
+  "par_swipe_count": 9,
+  "grid_width": 36,
+  "grid_height": 64,
+  "start_gravity": "DOWN",
+  "ball_spawn": { "x": 4, "y": 60 },
+  "goal": { "x": 16, "y": 30, "width": 4, "height": 4 },
+  "obstacles": [
+    { "type": "SOLID_BLOCK", "x": 0, "y": 52, "width": 12, "height": 2 },
+    { "type": "SOLID_BLOCK", "x": 24, "y": 52, "width": 12, "height": 2 },
+
+    { "type": "SOLID_BLOCK", "x": 4, "y": 42, "width": 12, "height": 2 },
+    { "type": "SOLID_BLOCK", "x": 20, "y": 42, "width": 12, "height": 2 },
+
+    { "type": "SOLID_BLOCK", "x": 8, "y": 36, "width": 8, "height": 2 },
+    { "type": "SOLID_BLOCK", "x": 20, "y": 36, "width": 8, "height": 2 },
+
+    { "type": "SOLID_BLOCK", "x": 12, "y": 28, "width": 12, "height": 2 },
+
+    { "type": "SOLID_BLOCK", "x": 0, "y": 18, "width": 10, "height": 2 },
+    { "type": "SOLID_BLOCK", "x": 26, "y": 18, "width": 10, "height": 2 },
+
+    { "type": "GRAVITY_CHANGER", "x": 8, "y": 54, "width": 2, "height": 2, "direction": "RIGHT" },
+    { "type": "GRAVITY_CHANGER", "x": 28, "y": 54, "width": 2, "height": 2, "direction": "DOWN" },
+    { "type": "GRAVITY_CHANGER", "x": 28, "y": 44, "width": 2, "height": 2, "direction": "LEFT" },
+    { "type": "GRAVITY_CHANGER", "x": 6, "y": 44, "width": 2, "height": 2, "direction": "DOWN" },
+    { "type": "GRAVITY_CHANGER", "x": 14, "y": 38, "width": 2, "height": 2, "direction": "DOWN" },
+
+    { "type": "SPIKE", "x": 16, "y": 54, "width": 2, "height": 2 },
+    { "type": "SPIKE", "x": 18, "y": 44, "width": 2, "height": 2 },
+    { "type": "SPIKE", "x": 20, "y": 38, "width": 2, "height": 2 },
+
+    { "type": "BLADE", "x": 14, "y": 48, "width": 4, "height": 4, "radius": 2, "angular_speed": 5 },
+    { "type": "BLADE", "x": 14, "y": 22, "width": 4, "height": 4, "radius": 2, "angular_speed": -4 }
+  ]
+}

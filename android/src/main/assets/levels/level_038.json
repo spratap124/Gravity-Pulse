@@ -1,0 +1,34 @@
+{
+  "id": "level_038",
+  "name": "Sidewinder",
+  "world": 7,
+  "par_time_sec": 30,
+  "par_swipe_count": 7,
+  "grid_width": 36,
+  "grid_height": 64,
+  "start_gravity": "RIGHT",
+  "ball_spawn": { "x": 3, "y": 32 },
+  "goal": { "x": 32, "y": 32, "width": 2, "height": 2 },
+  "obstacles": [
+    { "type": "SOLID_BLOCK", "x": 10, "y": 0, "width": 2, "height": 26 },
+    { "type": "SOLID_BLOCK", "x": 10, "y": 38, "width": 2, "height": 26 },
+
+    { "type": "SOLID_BLOCK", "x": 18, "y": 0, "width": 2, "height": 22 },
+    { "type": "SOLID_BLOCK", "x": 18, "y": 42, "width": 2, "height": 22 },
+
+    { "type": "SOLID_BLOCK", "x": 26, "y": 0, "width": 2, "height": 28 },
+    { "type": "SOLID_BLOCK", "x": 26, "y": 36, "width": 2, "height": 28 },
+
+    { "type": "SOLID_BLOCK", "x": 0, "y": 28, "width": 10, "height": 2 },
+    { "type": "SOLID_BLOCK", "x": 0, "y": 36, "width": 10, "height": 2 },
+
+    { "type": "GRAVITY_CHANGER", "x": 10, "y": 28, "width": 2, "height": 2, "direction": "DOWN" },
+    { "type": "GRAVITY_CHANGER", "x": 10, "y": 38, "width": 2, "height": 2, "direction": "RIGHT" },
+    { "type": "GRAVITY_CHANGER", "x": 18, "y": 42, "width": 2, "height": 2, "direction": "RIGHT" },
+    { "type": "GRAVITY_CHANGER", "x": 26, "y": 36, "width": 2, "height": 2, "direction": "RIGHT" },
+
+    { "type": "SPIKE", "x": 14, "y": 30, "width": 2, "height": 2 },
+    { "type": "SPIKE", "x": 22, "y": 34, "width": 2, "height": 2 },
+    { "type": "SPIKE", "x": 14, "y": 26, "width": 2, "height": 2 }
+  ]
+}

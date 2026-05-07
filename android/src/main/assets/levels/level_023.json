@@ -1,0 +1,31 @@
+{
+  "id": "level_023",
+  "name": "Twin Gates",
+  "world": 5,
+  "par_time_sec": 25,
+  "par_swipe_count": 5,
+  "grid_width": 36,
+  "grid_height": 64,
+  "start_gravity": "DOWN",
+  "ball_spawn": { "x": 18, "y": 60 },
+  "goal": { "x": 17, "y": 4, "width": 2, "height": 2 },
+  "obstacles": [
+    { "type": "SOLID_BLOCK", "x": 1, "y": 50, "width": 34, "height": 2 },
+    { "type": "SOLID_BLOCK", "x": 14, "y": 50, "width": 2, "height": 8 },
+
+    { "type": "SOLID_BLOCK", "x": 1, "y": 36, "width": 34, "height": 2 },
+    { "type": "SOLID_BLOCK", "x": 20, "y": 36, "width": 2, "height": 8 },
+
+    { "type": "SOLID_BLOCK", "x": 1, "y": 22, "width": 34, "height": 2 },
+
+    { "type": "PORTAL", "x": 4, "y": 52, "width": 3, "height": 3, "radius": 1.5, "pair_id": "P1" },
+    { "type": "PORTAL", "x": 24, "y": 38, "width": 3, "height": 3, "radius": 1.5, "pair_id": "P1" },
+
+    { "type": "PORTAL", "x": 8, "y": 38, "width": 3, "height": 3, "radius": 1.5, "pair_id": "P2" },
+    { "type": "PORTAL", "x": 16, "y": 24, "width": 3, "height": 3, "radius": 1.5, "pair_id": "P2" },
+
+    { "type": "SPIKE", "x": 24, "y": 52, "width": 2, "height": 1.5 },
+    { "type": "SPIKE", "x": 10, "y": 24, "width": 2, "height": 1.5 },
+    { "type": "SPIKE", "x": 30, "y": 38, "width": 2, "height": 1.5 }
+  ]
+}

@@ -21,6 +21,8 @@
     { "type": "SPIKE", "x": 18, "y": 52, "width": 2, "height": 2 },
     { "type": "SPIKE", "x": 6, "y": 32, "width": 2, "height": 2 },
     { "type": "SPIKE", "x": 18, "y": 20, "width": 2, "height": 2 },
-    { "type": "GRAVITY_CHANGER", "x": 32, "y": 40, "width": 2, "height": 2, "direction": "DOWN" }
+    { "type": "GRAVITY_CHANGER", "x": 32, "y": 40, "width": 2, "height": 2, "direction": "DOWN" },
+    { "type": "PORTAL", "x": 2, "y": 54, "width": 3, "height": 3, "radius": 1.5, "pair_id": "P1" },
+    { "type": "PORTAL", "x": 28, "y": 10, "width": 3, "height": 3, "radius": 1.5, "pair_id": "P1" }
   ]
 }

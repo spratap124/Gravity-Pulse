@@ -1,0 +1,33 @@
+{
+  "id": "level_048",
+  "name": "Deathtrap",
+  "world": 8,
+  "par_time_sec": 35,
+  "par_swipe_count": 8,
+  "grid_width": 36,
+  "grid_height": 64,
+  "start_gravity": "DOWN",
+  "ball_spawn": { "x": 4, "y": 60 },
+  "goal": { "x": 17, "y": 4, "width": 2, "height": 2 },
+  "obstacles": [
+    { "type": "SOLID_BLOCK", "x": 0, "y": 52, "width": 28, "height": 1.5 },
+    { "type": "SOLID_BLOCK", "x": 8, "y": 42, "width": 28, "height": 1.5 },
+    { "type": "SOLID_BLOCK", "x": 0, "y": 32, "width": 28, "height": 1.5 },
+    { "type": "SOLID_BLOCK", "x": 8, "y": 22, "width": 28, "height": 1.5 },
+    { "type": "SOLID_BLOCK", "x": 0, "y": 12, "width": 28, "height": 1.5 },
+    { "type": "BLADE", "x": 12, "y": 56, "width": 4, "height": 4, "radius": 2, "angular_speed": 5 },
+    { "type": "BLADE", "x": 24, "y": 46, "width": 4, "height": 4, "radius": 2, "angular_speed": -5 },
+    { "type": "BLADE", "x": 12, "y": 36, "width": 4, "height": 4, "radius": 2, "angular_speed": 6 },
+    { "type": "BLADE", "x": 24, "y": 26, "width": 4, "height": 4, "radius": 2, "angular_speed": -6 },
+    { "type": "MOVING_PLATFORM", "x": 14, "y": 47, "width": 6, "height": 1.5, "end_x": 26, "end_y": 47, "speed": 4 },
+    { "type": "MOVING_PLATFORM", "x": 14, "y": 17, "width": 6, "height": 1.5, "end_x": 26, "end_y": 17, "speed": 5 },
+    { "type": "SPIKE", "x": 20, "y": 53.5, "width": 2, "height": 2 },
+    { "type": "SPIKE", "x": 14, "y": 43.5, "width": 2, "height": 2 },
+    { "type": "SPIKE", "x": 20, "y": 33.5, "width": 2, "height": 2 },
+    { "type": "SPIKE", "x": 14, "y": 23.5, "width": 2, "height": 2 },
+    { "type": "SPIKE", "x": 20, "y": 13.5, "width": 2, "height": 2 },
+    { "type": "SPIKE", "x": 10, "y": 13.5, "width": 2, "height": 2 },
+    { "type": "PORTAL", "x": 30, "y": 56, "width": 3, "height": 3, "radius": 1.5, "pair_id": "P1" },
+    { "type": "PORTAL", "x": 2, "y": 16, "width": 3, "height": 3, "radius": 1.5, "pair_id": "P1" }
+  ]
+}

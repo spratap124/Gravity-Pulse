@@ -74,8 +74,9 @@ class LevelSelectScreen(
             game.showMainMenu()
             return
         }
+        val effectiveUnlocked = if (game.debugMode) totalLevels else saveManager.highestUnlockedLevel
         for ((rect, levelNum) in cellBounds) {
-            if (rect.contains(screenX, y) && levelNum <= saveManager.highestUnlockedLevel) {
+            if (rect.contains(screenX, y) && levelNum <= effectiveUnlocked) {
                 game.startLevel("level_%03d".format(levelNum))
                 return
             }
@@ -126,7 +127,7 @@ class LevelSelectScreen(
         maxScroll = (totalGridHeight - visibleHeight).coerceAtLeast(0f)
         scrollY = scrollY.coerceIn(0f, maxScroll)
 
-        val unlocked = saveManager.highestUnlockedLevel
+        val unlocked = if (game.debugMode) totalLevels else saveManager.highestUnlockedLevel
 
         // Back button
         val backX = contentLeft
@@ -199,6 +200,12 @@ class LevelSelectScreen(
                         rect.y + rect.height * 0.25f)
                 }
             }
+        }
+
+        if (game.debugMode) {
+            starFont.color = Color(1f, 0.3f, 0.3f, 0.9f)
+            starFont.draw(batch, "DEBUG MODE - All levels unlocked",
+                contentLeft, h - safeTop - 80f)
         }
 
         batch.end()

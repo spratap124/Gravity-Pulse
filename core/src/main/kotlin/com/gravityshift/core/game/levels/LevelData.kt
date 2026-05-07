@@ -31,7 +31,8 @@ data class ObstacleData(
     val speed: Float = 2f,
     val radius: Float = 1.5f,
     val angularSpeed: Float = 3f,
-    val direction: String = "DOWN"
+    val direction: String = "DOWN",
+    val pairId: String = ""
 )
 
 data class PlayableLevel(
@@ -54,7 +55,7 @@ object LevelRepository {
     fun loadFirstLevel(): PlayableLevel = loadLevel("level_001")
 
     fun availableLevelIds(): List<String> {
-        return (1..20).map { "level_%03d".format(it) }
+        return (1..60).map { "level_%03d".format(it) }
             .filter { Gdx.files.internal("levels/$it.json").exists() }
     }
 
@@ -94,7 +95,8 @@ object LevelRepository {
                     speed = node.getFloat("speed", 2f),
                     radius = node.getFloat("radius", 1.5f),
                     angularSpeed = node.getFloat("angular_speed", 3f),
-                    direction = node.getString("direction", "DOWN")
+                    direction = node.getString("direction", "DOWN"),
+                    pairId = node.getString("pair_id", "")
                 )
                 node = node.next
             }

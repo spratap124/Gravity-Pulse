@@ -1,0 +1,37 @@
+{
+  "id": "level_024",
+  "name": "Warp Maze",
+  "world": 5,
+  "par_time_sec": 30,
+  "par_swipe_count": 6,
+  "grid_width": 36,
+  "grid_height": 64,
+  "start_gravity": "DOWN",
+  "ball_spawn": { "x": 4, "y": 60 },
+  "goal": { "x": 32, "y": 4, "width": 2, "height": 2 },
+  "obstacles": [
+    { "type": "SOLID_BLOCK", "x": 1, "y": 52, "width": 24, "height": 2 },
+    { "type": "SOLID_BLOCK", "x": 10, "y": 42, "width": 25, "height": 2 },
+    { "type": "SOLID_BLOCK", "x": 1, "y": 32, "width": 24, "height": 2 },
+    { "type": "SOLID_BLOCK", "x": 10, "y": 22, "width": 25, "height": 2 },
+    { "type": "SOLID_BLOCK", "x": 1, "y": 12, "width": 24, "height": 2 },
+
+    { "type": "SOLID_BLOCK", "x": 18, "y": 44, "width": 2, "height": 8 },
+    { "type": "SOLID_BLOCK", "x": 12, "y": 34, "width": 2, "height": 8 },
+    { "type": "SOLID_BLOCK", "x": 24, "y": 14, "width": 2, "height": 8 },
+
+    { "type": "PORTAL", "x": 2, "y": 54, "width": 3, "height": 3, "radius": 1.5, "pair_id": "P1" },
+    { "type": "PORTAL", "x": 30, "y": 44, "width": 3, "height": 3, "radius": 1.5, "pair_id": "P1" },
+
+    { "type": "PORTAL", "x": 2, "y": 44, "width": 3, "height": 3, "radius": 1.5, "pair_id": "P2" },
+    { "type": "PORTAL", "x": 30, "y": 34, "width": 3, "height": 3, "radius": 1.5, "pair_id": "P2" },
+
+    { "type": "PORTAL", "x": 2, "y": 24, "width": 3, "height": 3, "radius": 1.5, "pair_id": "P3" },
+    { "type": "PORTAL", "x": 30, "y": 14, "width": 3, "height": 3, "radius": 1.5, "pair_id": "P3" },
+
+    { "type": "SPIKE", "x": 14, "y": 54, "width": 2, "height": 1.5 },
+    { "type": "SPIKE", "x": 22, "y": 44, "width": 2, "height": 1.5 },
+    { "type": "SPIKE", "x": 8, "y": 34, "width": 2, "height": 1.5 },
+    { "type": "SPIKE", "x": 20, "y": 24, "width": 2, "height": 1.5 }
+  ]
+}

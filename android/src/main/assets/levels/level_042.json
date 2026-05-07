@@ -1,0 +1,32 @@
+{
+  "id": "level_042",
+  "name": "The Crucible",
+  "world": 8,
+  "par_time_sec": 35,
+  "par_swipe_count": 9,
+  "grid_width": 36,
+  "grid_height": 64,
+  "start_gravity": "DOWN",
+  "ball_spawn": { "x": 4, "y": 60 },
+  "goal": { "x": 32, "y": 4, "width": 2, "height": 2 },
+  "obstacles": [
+    { "type": "SOLID_BLOCK", "x": 8, "y": 52, "width": 20, "height": 2 },
+    { "type": "SOLID_BLOCK", "x": 0, "y": 42, "width": 20, "height": 2 },
+    { "type": "SOLID_BLOCK", "x": 16, "y": 32, "width": 20, "height": 2 },
+    { "type": "SOLID_BLOCK", "x": 0, "y": 22, "width": 20, "height": 2 },
+    { "type": "SOLID_BLOCK", "x": 16, "y": 12, "width": 20, "height": 2 },
+    { "type": "MOVING_PLATFORM", "x": 8, "y": 46, "width": 6, "height": 1.5, "end_x": 22, "end_y": 46, "speed": 4 },
+    { "type": "MOVING_PLATFORM", "x": 22, "y": 26, "width": 6, "height": 1.5, "end_x": 8, "end_y": 26, "speed": 3 },
+    { "type": "BLADE", "x": 24, "y": 56, "width": 4, "height": 4, "radius": 2, "angular_speed": 5 },
+    { "type": "BLADE", "x": 10, "y": 36, "width": 4, "height": 4, "radius": 2, "angular_speed": -5 },
+    { "type": "GRAVITY_CHANGER", "x": 32, "y": 48, "width": 2, "height": 2, "direction": "LEFT" },
+    { "type": "GRAVITY_CHANGER", "x": 2, "y": 36, "width": 2, "height": 2, "direction": "RIGHT" },
+    { "type": "GRAVITY_CHANGER", "x": 32, "y": 16, "width": 2, "height": 2, "direction": "DOWN" },
+    { "type": "BOUNCE_PAD", "x": 2, "y": 48, "width": 3, "height": 1.5 },
+    { "type": "PORTAL", "x": 30, "y": 36, "width": 3, "height": 3, "radius": 1.5, "pair_id": "P1" },
+    { "type": "PORTAL", "x": 2, "y": 6, "width": 3, "height": 3, "radius": 1.5, "pair_id": "P1" },
+    { "type": "SPIKE", "x": 14, "y": 54, "width": 3, "height": 2 },
+    { "type": "SPIKE", "x": 8, "y": 44, "width": 3, "height": 2 },
+    { "type": "SPIKE", "x": 24, "y": 34, "width": 3, "height": 2 }
+  ]
+}

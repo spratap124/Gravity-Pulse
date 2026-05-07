@@ -27,8 +27,17 @@ object WorldFactory {
 
         entities.add(createGoalEntity(world, level.goal))
 
-        level.obstacles.forEachIndexed { i, obs ->
+        val portalObstacles = level.obstacles.filter { it.type == "PORTAL" }
+        val nonPortalObstacles = level.obstacles.filter { it.type != "PORTAL" }
+
+        nonPortalObstacles.forEachIndexed { i, obs ->
             entities.add(createObstacleEntity(world, obs, i))
+        }
+
+        val portalPairColorIndex = mutableMapOf<String, Int>()
+        portalObstacles.forEachIndexed { i, obs ->
+            val colorIdx = portalPairColorIndex.getOrPut(obs.pairId) { portalPairColorIndex.size }
+            entities.add(createPortalEntity(world, obs, i, colorIdx))
         }
 
         val ball = createBallEntity(world, level.ballSpawn.x, level.ballSpawn.y)
@@ -156,6 +165,28 @@ object WorldFactory {
             CollisionBits.GRAVITY_CHANGER
         )
         return GravityChangerEntity("changer_$index", body, obs.x, obs.y, obs.width, obs.height, dir)
+    }
+
+    private fun createPortalEntity(world: World, obs: ObstacleData, index: Int, colorIndex: Int): PortalEntity {
+        val portalRadius = obs.radius.coerceAtLeast(1.2f)
+        val cx = obs.x + obs.width / 2f
+        val cy = obs.y + obs.height / 2f
+        val bodyDef = BodyDef().apply {
+            type = BodyDef.BodyType.StaticBody
+            position.set(cx, cy)
+        }
+        val body = world.createBody(bodyDef)
+        val shape = CircleShape().apply { radius = portalRadius }
+        body.createFixture(shape, 0f).apply {
+            isSensor = true
+            val f = filterData
+            f.categoryBits = CollisionBits.PORTAL
+            f.maskBits = CollisionBits.BALL
+            filterData = f
+        }
+        shape.dispose()
+        body.userData = BodyTag.Portal(obs.pairId)
+        return PortalEntity("portal_$index", body, cx, cy, portalRadius, obs.pairId, colorIndex)
     }
 
     private fun createArenaBounds(world: World, w: Float, h: Float): List<WallEntity> {

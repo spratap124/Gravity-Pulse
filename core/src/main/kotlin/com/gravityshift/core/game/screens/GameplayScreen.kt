@@ -13,6 +13,7 @@ import com.gravityshift.core.game.audio.SfxType
 import com.gravityshift.core.game.config.GameConstants
 import com.gravityshift.core.game.entities.BallEntity
 import com.gravityshift.core.game.entities.GameEntity
+import com.gravityshift.core.game.entities.PortalEntity
 import com.gravityshift.core.game.events.EventBus
 import com.gravityshift.core.game.events.GameEvent
 import com.gravityshift.core.game.gravity.GravityManager
@@ -56,6 +57,8 @@ class GameplayScreen(
     private var entities = listOf<GameEntity>()
 
     private var accumulator = 0f
+    private var portalCooldown = 0f
+    private val PORTAL_COOLDOWN_TIME = 0.5f
 
     private val buttonHandler = object : InputAdapter() {
         override fun touchDown(screenX: Int, screenY: Int, pointer: Int, button: Int): Boolean {
@@ -107,6 +110,7 @@ class GameplayScreen(
             processInput()
             stepPhysics(clamped)
             updateEntities(clamped)
+            if (portalCooldown > 0f) portalCooldown = (portalCooldown - clamped).coerceAtLeast(0f)
             eventBus.flush()
         }
 
@@ -155,6 +159,26 @@ class GameplayScreen(
             val vel = ball.body.linearVelocity
             ball.body.linearVelocity = vel.scl(-1.5f, -1.5f)
             if (saveManager.hapticsEnabled) haptics.lightPulse()
+        }
+        eventBus.subscribe<GameEvent.PortalEntered> { event ->
+            if (portalCooldown > 0f) return@subscribe
+            val portals = entities.filterIsInstance<PortalEntity>()
+                .filter { it.pairId == event.pairId }
+            val ballPos = ball.body.position
+            val entryPortal = portals.minByOrNull {
+                val dx = it.cx - ballPos.x
+                val dy = it.cy - ballPos.y
+                dx * dx + dy * dy
+            }
+            val exitPortal = portals.firstOrNull { it !== entryPortal }
+            if (exitPortal != null) {
+                ball.body.setTransform(exitPortal.cx, exitPortal.cy, 0f)
+                entryPortal?.triggerFlash()
+                exitPortal.triggerFlash()
+                portalCooldown = PORTAL_COOLDOWN_TIME
+                audioManager.play(SfxType.GRAVITY_CHANGE)
+                if (saveManager.hapticsEnabled) haptics.doublePulse()
+            }
         }
     }
 
