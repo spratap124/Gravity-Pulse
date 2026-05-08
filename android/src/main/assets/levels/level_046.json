@@ -7,23 +7,29 @@
   "grid_width": 36,
   "grid_height": 64,
   "start_gravity": "DOWN",
-  "ball_spawn": { "x": 4, "y": 60 },
-  "goal": { "x": 32, "y": 4, "width": 2, "height": 2 },
+  "ball_spawn": { "x": 3, "y": 60 },
+  "goal": { "x": 32, "y": 2, "width": 2, "height": 2 },
   "obstacles": [
-    { "type": "SOLID_BLOCK", "x": 0, "y": 50, "width": 14, "height": 2 },
-    { "type": "SOLID_BLOCK", "x": 22, "y": 38, "width": 14, "height": 2 },
-    { "type": "SOLID_BLOCK", "x": 0, "y": 26, "width": 14, "height": 2 },
-    { "type": "SOLID_BLOCK", "x": 22, "y": 14, "width": 14, "height": 2 },
-    { "type": "MOVING_PLATFORM", "x": 14, "y": 54, "width": 6, "height": 1.5, "end_x": 28, "end_y": 54, "speed": 6 },
-    { "type": "MOVING_PLATFORM", "x": 8, "y": 42, "width": 6, "height": 1.5, "end_x": 22, "end_y": 42, "speed": 5 },
+    { "type": "SOLID_BLOCK", "x": 0, "y": 52, "width": 14, "height": 2 },
+    { "type": "SOLID_BLOCK", "x": 22, "y": 42, "width": 14, "height": 2 },
+    { "type": "SOLID_BLOCK", "x": 0, "y": 32, "width": 14, "height": 2 },
+    { "type": "SOLID_BLOCK", "x": 22, "y": 22, "width": 14, "height": 2 },
+    { "type": "SOLID_BLOCK", "x": 0, "y": 12, "width": 14, "height": 2 },
+    { "type": "SOLID_BLOCK", "x": 26, "y": 8, "width": 10, "height": 2 },
+
+    { "type": "MOVING_PLATFORM", "x": 14, "y": 48, "width": 6, "height": 1.5, "end_x": 28, "end_y": 48, "speed": 6 },
+    { "type": "MOVING_PLATFORM", "x": 8, "y": 38, "width": 6, "height": 1.5, "end_x": 22, "end_y": 38, "speed": 5 },
     { "type": "MOVING_PLATFORM", "x": 14, "y": 18, "width": 6, "height": 1.5, "end_x": 28, "end_y": 18, "speed": 6 },
-    { "type": "PORTAL", "x": 30, "y": 54, "width": 3, "height": 3, "radius": 1.5, "pair_id": "P1" },
-    { "type": "PORTAL", "x": 2, "y": 30, "width": 3, "height": 3, "radius": 1.5, "pair_id": "P1" },
-    { "type": "PORTAL", "x": 30, "y": 22, "width": 3, "height": 3, "radius": 1.5, "pair_id": "P2" },
-    { "type": "PORTAL", "x": 2, "y": 6, "width": 3, "height": 3, "radius": 1.5, "pair_id": "P2" },
-    { "type": "SPIKE", "x": 18, "y": 52, "width": 3, "height": 2 },
-    { "type": "SPIKE", "x": 14, "y": 40, "width": 3, "height": 2 },
-    { "type": "SPIKE", "x": 18, "y": 28, "width": 3, "height": 2 },
-    { "type": "SPIKE", "x": 14, "y": 16, "width": 3, "height": 2 }
+
+    { "type": "PORTAL", "x": 2, "y": 46, "width": 3, "height": 3, "radius": 1.5, "pair_id": "P1" },
+    { "type": "PORTAL", "x": 31, "y": 26, "width": 3, "height": 3, "radius": 1.5, "pair_id": "P1" },
+
+    { "type": "PORTAL", "x": 31, "y": 46, "width": 3, "height": 3, "radius": 1.5, "pair_id": "P2" },
+    { "type": "PORTAL", "x": 2, "y": 16, "width": 3, "height": 3, "radius": 1.5, "pair_id": "P2" },
+
+    { "type": "SPIKE", "x": 10, "y": 54, "width": 2, "height": 2 },
+    { "type": "SPIKE", "x": 24, "y": 44, "width": 2, "height": 2 },
+    { "type": "SPIKE", "x": 18, "y": 34, "width": 2, "height": 2 },
+    { "type": "SPIKE", "x": 10, "y": 14, "width": 2, "height": 2 }
   ]
 }

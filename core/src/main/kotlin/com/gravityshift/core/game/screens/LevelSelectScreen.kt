@@ -9,11 +9,12 @@ import com.badlogic.gdx.graphics.g2d.BitmapFont
 import com.badlogic.gdx.graphics.g2d.GlyphLayout
 import com.badlogic.gdx.graphics.g2d.SpriteBatch
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer
-import com.badlogic.gdx.math.MathUtils
 import com.badlogic.gdx.math.Matrix4
 import com.badlogic.gdx.math.Rectangle
 import com.gravityshift.core.GravityShiftGame
 import com.gravityshift.core.game.persistence.SaveManager
+import com.gravityshift.core.game.rendering.NeonTheme
+import kotlin.math.sin
 
 class LevelSelectScreen(
     private val game: GravityShiftGame,
@@ -37,6 +38,8 @@ class LevelSelectScreen(
     private var lastTouchY = 0f
     private var touchStartY = 0f
     private var isDragging = false
+    private var hasActiveTouchDown = false
+    private var elapsed = 0f
 
     private val inputHandler = object : InputAdapter() {
         override fun touchDown(screenX: Int, screenY: Int, pointer: Int, button: Int): Boolean {
@@ -44,6 +47,7 @@ class LevelSelectScreen(
             touchStartY = screenY.toFloat()
             scrollVelocity = 0f
             isDragging = false
+            hasActiveTouchDown = true
             return true
         }
 
@@ -61,9 +65,10 @@ class LevelSelectScreen(
         }
 
         override fun touchUp(screenX: Int, screenY: Int, pointer: Int, button: Int): Boolean {
-            if (!isDragging) {
+            if (hasActiveTouchDown && !isDragging) {
                 handleTap(screenX.toFloat(), screenY.toFloat())
             }
+            hasActiveTouchDown = false
             return true
         }
     }
@@ -88,6 +93,8 @@ class LevelSelectScreen(
     }
 
     override fun render(delta: Float) {
+        elapsed += delta
+
         if (!isDragging) {
             scrollVelocity *= 0.92f
             scrollY = (scrollY + scrollVelocity).coerceIn(0f, maxScroll)
@@ -104,7 +111,8 @@ class LevelSelectScreen(
 
         val matrix = Matrix4().setToOrtho2D(0f, 0f, w, h)
 
-        Gdx.gl.glClearColor(0.04f, 0.05f, 0.08f, 1f)
+        val bg = NeonTheme.BG_DARK
+        Gdx.gl.glClearColor(bg.r, bg.g, bg.b, 1f)
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT)
         Gdx.gl.glEnable(GL20.GL_BLEND)
         Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA)
@@ -129,7 +137,6 @@ class LevelSelectScreen(
 
         val unlocked = if (game.debugMode) totalLevels else saveManager.highestUnlockedLevel
 
-        // Back button
         val backX = contentLeft
         val backY = h - safeTop - 60f
         backBounds.set(backX, backY, 120f, 50f)
@@ -137,9 +144,28 @@ class LevelSelectScreen(
         shapeRenderer.projectionMatrix = matrix
         shapeRenderer.begin(ShapeRenderer.ShapeType.Filled)
 
-        shapeRenderer.color = Color(0.25f, 0.25f, 0.35f, 0.85f)
-        shapeRenderer.rect(backX, backY, 120f, 50f)
+        // Background grid
+        val gridAlpha = 0.04f + 0.015f * sin(elapsed.toDouble() * 0.6).toFloat()
+        shapeRenderer.color = Color(0.08f, 0.2f, 0.4f, gridAlpha)
+        var gx = 0f
+        while (gx <= w) {
+            shapeRenderer.rectLine(gx, 0f, gx, h, 1f)
+            gx += 50f
+        }
+        var gy = 0f
+        while (gy <= h) {
+            shapeRenderer.rectLine(0f, gy, w, gy, 1f)
+            gy += 50f
+        }
 
+        // Back button
+        shapeRenderer.color = Color(NeonTheme.UI_BUTTON_MUTED.r, NeonTheme.UI_BUTTON_MUTED.g, NeonTheme.UI_BUTTON_MUTED.b, 0.9f)
+        shapeRenderer.rect(backX, backY, 120f, 50f)
+        shapeRenderer.color = Color(0.1f, 0.5f, 0.7f, 0.6f)
+        shapeRenderer.rect(backX, backY, 120f, 2f)
+        shapeRenderer.rect(backX, backY + 48f, 120f, 2f)
+
+        // Level cells
         for (i in 1..totalLevels) {
             val col = (i - 1) % cols
             val row = (i - 1) / cols
@@ -153,13 +179,28 @@ class LevelSelectScreen(
 
             val isUnlocked = i <= unlocked
             if (isUnlocked) {
-                shapeRenderer.color = Color(0.15f, 0.3f, 0.5f, 1f)
+                // Neon glow border
+                val edgePulse = 0.7f + 0.3f * sin((elapsed * 2f + i * 0.3f).toDouble()).toFloat()
+                shapeRenderer.color = Color(0f, 0.6f, 0.9f, 0.15f * edgePulse)
+                shapeRenderer.rect(x - 3f, y - 3f, cellSize + 6f, cellSize + 6f)
+
+                // Edge
+                shapeRenderer.color = Color(0.1f, 0.5f, 0.8f, 0.8f * edgePulse)
                 shapeRenderer.rect(x, y, cellSize, cellSize)
-                shapeRenderer.color = Color(0.2f, 0.4f, 0.6f, 1f)
+
+                // Fill
+                shapeRenderer.color = Color(0.04f, 0.08f, 0.16f, 1f)
                 shapeRenderer.rect(x + 3f, y + 3f, cellSize - 6f, cellSize - 6f)
             } else {
-                shapeRenderer.color = Color(0.12f, 0.12f, 0.18f, 0.6f)
+                shapeRenderer.color = Color(0.06f, 0.06f, 0.1f, 0.7f)
                 shapeRenderer.rect(x, y, cellSize, cellSize)
+
+                // Lock indicator — dimmed border
+                shapeRenderer.color = Color(0.15f, 0.15f, 0.25f, 0.4f)
+                shapeRenderer.rect(x, y, cellSize, 2f)
+                shapeRenderer.rect(x, y + cellSize - 2f, cellSize, 2f)
+                shapeRenderer.rect(x, y, 2f, cellSize)
+                shapeRenderer.rect(x + cellSize - 2f, y, 2f, cellSize)
             }
         }
 
@@ -168,12 +209,12 @@ class LevelSelectScreen(
         batch.projectionMatrix = matrix
         batch.begin()
 
-        titleFont.color = Color(0.2f, 0.8f, 1f, 1f)
+        titleFont.color = NeonTheme.UI_TITLE
         val title = "Select Level"
         layout.setText(titleFont, title)
         titleFont.draw(batch, title, (w - layout.width) / 2f, h - safeTop - 20f)
 
-        numFont.color = Color.WHITE
+        numFont.color = NeonTheme.UI_TEXT
         layout.setText(numFont, "< Back")
         numFont.draw(batch, "< Back", backX + 10f, backY + 38f)
 
@@ -181,7 +222,7 @@ class LevelSelectScreen(
             if (rect.y + rect.height < safeBottom || rect.y > h - safeTop) continue
 
             val isUnlocked = levelNum <= unlocked
-            numFont.color = if (isUnlocked) Color.WHITE else Color(0.35f, 0.35f, 0.45f, 0.5f)
+            numFont.color = if (isUnlocked) NeonTheme.UI_TEXT else Color(0.2f, 0.2f, 0.35f, 0.5f)
             val num = "$levelNum"
             layout.setText(numFont, num)
             numFont.draw(batch, num,
@@ -193,7 +234,7 @@ class LevelSelectScreen(
                 val stars = saveManager.getStars(levelId)
                 if (stars > 0) {
                     val starText = "\u2605".repeat(stars) + "\u2606".repeat(3 - stars)
-                    starFont.color = Color(1f, 0.85f, 0.2f, 1f)
+                    starFont.color = NeonTheme.UI_STAR
                     layout.setText(starFont, starText)
                     starFont.draw(batch, starText,
                         rect.x + (rect.width - layout.width) / 2f,

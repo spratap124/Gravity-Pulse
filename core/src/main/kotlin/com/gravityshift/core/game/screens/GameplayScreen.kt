@@ -114,9 +114,12 @@ class GameplayScreen(
             eventBus.flush()
         }
 
+        viewport.apply()
         gameRenderer.begin()
         gameRenderer.renderBackground(level.meta.gridWidth.toFloat(), level.meta.gridHeight.toFloat())
         gameRenderer.renderEntities(entities, ball)
+
+        Gdx.gl.glViewport(0, 0, Gdx.graphics.width, Gdx.graphics.height)
         hudRenderer.render(session, level.meta.name, level.meta.parSwipeCount)
     }
 
