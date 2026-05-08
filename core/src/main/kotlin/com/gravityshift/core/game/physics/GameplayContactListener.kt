@@ -21,8 +21,8 @@ class GameplayContactListener(
             is BodyTag.Goal -> eventBus.post(GameEvent.LevelCompleted(0f, 0))
             is BodyTag.GravityChanger -> eventBus.post(GameEvent.GravityChangerHit(other.direction))
             is BodyTag.BouncePad -> {
-                val pos = contact.fixtureA.body.position
-                eventBus.post(GameEvent.BouncePadHit(pos.x, pos.y))
+                val padBody = if (tagA is BodyTag.Ball) contact.fixtureB.body else contact.fixtureA.body
+                eventBus.post(GameEvent.BouncePadHit(padBody))
             }
             is BodyTag.Portal -> eventBus.post(GameEvent.PortalEntered(other.pairId))
             else -> {}

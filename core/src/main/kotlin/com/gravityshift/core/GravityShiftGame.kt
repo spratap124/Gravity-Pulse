@@ -3,6 +3,11 @@ package com.gravityshift.core
 import com.badlogic.gdx.Game
 import com.gravityshift.core.game.audio.AudioManager
 import com.gravityshift.core.game.config.SafeInsets
+import com.gravityshift.core.game.entities.BouncePadEntity
+import com.gravityshift.core.game.entities.GravityChangerEntity
+import com.gravityshift.core.game.entities.MovingPlatformEntity
+import com.gravityshift.core.game.entities.PlatformEntity
+import com.gravityshift.core.game.entities.SpikeEntity
 import com.gravityshift.core.game.haptics.HapticsProvider
 import com.gravityshift.core.game.haptics.NoOpHapticsProvider
 import com.gravityshift.core.game.persistence.SaveManager
@@ -25,6 +30,11 @@ class GravityShiftGame(
         audioManager.musicVolume = saveManager.musicVolume
         audioManager.loadSounds()
         audioManager.loadMusic("audio/bg_music.ogg")
+        GravityChangerEntity.loadTexture()
+        PlatformEntity.loadTexture()
+        BouncePadEntity.loadTexture()
+        MovingPlatformEntity.loadTexture()
+        SpikeEntity.loadTexture()
 
         setScreen(SplashScreen(this))
     }
@@ -52,5 +62,10 @@ class GravityShiftGame(
     override fun dispose() {
         screen?.dispose()
         audioManager.dispose()
+        GravityChangerEntity.disposeTexture()
+        PlatformEntity.disposeTexture()
+        BouncePadEntity.disposeTexture()
+        MovingPlatformEntity.disposeTexture()
+        SpikeEntity.disposeTexture()
     }
 }

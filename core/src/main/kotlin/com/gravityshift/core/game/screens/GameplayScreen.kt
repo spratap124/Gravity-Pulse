@@ -12,6 +12,7 @@ import com.gravityshift.core.game.audio.AudioManager
 import com.gravityshift.core.game.audio.SfxType
 import com.gravityshift.core.game.config.GameConstants
 import com.gravityshift.core.game.entities.BallEntity
+import com.gravityshift.core.game.entities.BouncePadEntity
 import com.gravityshift.core.game.entities.GameEntity
 import com.gravityshift.core.game.entities.PortalEntity
 import com.gravityshift.core.game.events.EventBus
@@ -27,6 +28,7 @@ import com.gravityshift.core.game.physics.GameplayContactListener
 import com.gravityshift.core.game.physics.WorldFactory
 import com.gravityshift.core.game.rendering.GameRenderer
 import com.gravityshift.core.game.rendering.HudButton
+import com.gravityshift.core.game.rendering.HudLevelInfo
 import com.gravityshift.core.game.rendering.HudRenderer
 import com.gravityshift.core.game.state.GameSession
 import com.gravityshift.core.game.state.GameState
@@ -81,6 +83,10 @@ class GameplayScreen(
                     audioManager.play(SfxType.BUTTON_CLICK)
                     restartLevel()
                 }
+                HudButton.RESTART -> {
+                    audioManager.play(SfxType.BUTTON_CLICK)
+                    restartLevel()
+                }
                 HudButton.NEXT_LEVEL -> {
                     audioManager.play(SfxType.BUTTON_CLICK)
                     advanceLevel()
@@ -120,7 +126,15 @@ class GameplayScreen(
         gameRenderer.renderEntities(entities, ball)
 
         Gdx.gl.glViewport(0, 0, Gdx.graphics.width, Gdx.graphics.height)
-        hudRenderer.render(session, level.meta.name, level.meta.parSwipeCount)
+        val currentNum = levelId.removePrefix("level_").toIntOrNull() ?: 1
+        val hudInfo = HudLevelInfo(
+            levelName = level.meta.name.uppercase(),
+            levelNumber = currentNum,
+            worldNumber = level.meta.world,
+            parSwipes = level.meta.parSwipeCount,
+            stars = saveManager.getStars(levelId)
+        )
+        hudRenderer.render(session, hudInfo)
     }
 
     override fun resize(width: Int, height: Int) {
@@ -157,7 +171,8 @@ class GameplayScreen(
                 if (saveManager.hapticsEnabled) haptics.doublePulse()
             }
         }
-        eventBus.subscribe<GameEvent.BouncePadHit> {
+        eventBus.subscribe<GameEvent.BouncePadHit> { event ->
+            entities.filterIsInstance<BouncePadEntity>().firstOrNull { it.body === event.padBody }?.triggerBounce()
             audioManager.play(SfxType.BOUNCE)
             val vel = ball.body.linearVelocity
             ball.body.linearVelocity = vel.scl(-1.5f, -1.5f)

@@ -1,5 +1,6 @@
 package com.gravityshift.core.game.events
 
+import com.badlogic.gdx.physics.box2d.Body
 import com.gravityshift.core.game.gravity.GravityDirection
 
 sealed class GameEvent {
@@ -10,7 +11,8 @@ sealed class GameEvent {
     data object PauseRequested : GameEvent()
     data object ResumeRequested : GameEvent()
     data object RestartRequested : GameEvent()
-    data class BouncePadHit(val x: Float, val y: Float) : GameEvent()
+    /** Fired when the ball begins contact with a bounce pad sensor; [padBody] is that pad’s Box2D body. */
+    data class BouncePadHit(val padBody: Body) : GameEvent()
     data class GravityChangerHit(val direction: GravityDirection) : GameEvent()
     data class PortalEntered(val pairId: String) : GameEvent()
 }

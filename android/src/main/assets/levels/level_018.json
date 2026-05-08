@@ -8,7 +8,7 @@
   "grid_height": 64,
   "start_gravity": "DOWN",
   "ball_spawn": { "x": 4, "y": 60 },
-  "goal": { "x": 4, "y": 56, "width": 2, "height": 2 },
+  "goal": { "x": 4, "y": 4, "width": 2, "height": 2 },
   "obstacles": [
     { "type": "SOLID_BLOCK", "x": 0, "y": 52, "width": 10, "height": 2 },
     { "type": "SOLID_BLOCK", "x": 16, "y": 52, "width": 20, "height": 2 },

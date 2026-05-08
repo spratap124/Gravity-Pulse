@@ -7,30 +7,189 @@
   "grid_width": 36,
   "grid_height": 64,
   "start_gravity": "DOWN",
-  "ball_spawn": { "x": 4, "y": 60 },
-  "goal": { "x": 32, "y": 2, "width": 2, "height": 2 },
-  "obstacles": [
-    { "type": "SOLID_BLOCK", "x": 10, "y": 54, "width": 16, "height": 1.5 },
-    { "type": "SOLID_BLOCK", "x": 0, "y": 44, "width": 14, "height": 1.5 },
-    { "type": "SOLID_BLOCK", "x": 22, "y": 44, "width": 14, "height": 1.5 },
-    { "type": "SOLID_BLOCK", "x": 10, "y": 34, "width": 16, "height": 1.5 },
-    { "type": "SOLID_BLOCK", "x": 0, "y": 24, "width": 14, "height": 1.5 },
-    { "type": "SOLID_BLOCK", "x": 22, "y": 24, "width": 14, "height": 1.5 },
-    { "type": "SOLID_BLOCK", "x": 10, "y": 14, "width": 16, "height": 1.5 },
-    { "type": "MOVING_PLATFORM", "x": 4, "y": 49, "width": 6, "height": 1.5, "end_x": 26, "end_y": 49, "speed": 5 },
-    { "type": "MOVING_PLATFORM", "x": 26, "y": 39, "width": 6, "height": 1.5, "end_x": 4, "end_y": 39, "speed": 4 },
-    { "type": "MOVING_PLATFORM", "x": 4, "y": 29, "width": 6, "height": 1.5, "end_x": 26, "end_y": 29, "speed": 5 },
-    { "type": "MOVING_PLATFORM", "x": 26, "y": 19, "width": 6, "height": 1.5, "end_x": 4, "end_y": 19, "speed": 4 },
-    { "type": "BLADE", "x": 8, "y": 56, "width": 4, "height": 4, "radius": 2, "angular_speed": 6 },
-    { "type": "BLADE", "x": 28, "y": 56, "width": 4, "height": 4, "radius": 2, "angular_speed": -6 },
-    { "type": "BLADE", "x": 18, "y": 9, "width": 4, "height": 4, "radius": 2.5, "angular_speed": 5 },
-    { "type": "SPIKE", "x": 16, "y": 55.5, "width": 4, "height": 2 },
-    { "type": "SPIKE", "x": 16, "y": 45.5, "width": 4, "height": 2 },
-    { "type": "SPIKE", "x": 16, "y": 35.5, "width": 4, "height": 2 },
-    { "type": "SPIKE", "x": 16, "y": 25.5, "width": 4, "height": 2 },
-    { "type": "BOUNCE_PAD", "x": 2, "y": 34, "width": 3, "height": 1.5 },
-    { "type": "BOUNCE_PAD", "x": 31, "y": 14, "width": 3, "height": 1.5 },
-    { "type": "GRAVITY_CHANGER", "x": 32, "y": 48, "width": 2, "height": 2, "direction": "DOWN" },
-    { "type": "GRAVITY_CHANGER", "x": 2, "y": 28, "width": 2, "height": 2, "direction": "RIGHT" }
+  "ball_spawn": {
+    "x": 4,
+    "y": 60
+  },
+  "goal": {
+    "x": 32,
+    "y": 40,
+    "width": 2,
+    "height": 2
+  },
+  "obstacles": [{
+      "type": "SOLID_BLOCK",
+      "x": 10,
+      "y": 54,
+      "width": 16,
+      "height": 1.5
+    },
+    {
+      "type": "SOLID_BLOCK",
+      "x": 0,
+      "y": 44,
+      "width": 14,
+      "height": 1.5
+    },
+    {
+      "type": "SOLID_BLOCK",
+      "x": 22,
+      "y": 44,
+      "width": 14,
+      "height": 1.5
+    },
+    {
+      "type": "SOLID_BLOCK",
+      "x": 10,
+      "y": 34,
+      "width": 16,
+      "height": 1.5
+    },
+    {
+      "type": "SOLID_BLOCK",
+      "x": 0,
+      "y": 24,
+      "width": 14,
+      "height": 1.5
+    },
+    {
+      "type": "SOLID_BLOCK",
+      "x": 22,
+      "y": 24,
+      "width": 14,
+      "height": 1.5
+    },
+    {
+      "type": "SOLID_BLOCK",
+      "x": 10,
+      "y": 14,
+      "width": 16,
+      "height": 1.5
+    },
+    {
+      "type": "MOVING_PLATFORM",
+      "x": 4,
+      "y": 49,
+      "width": 6,
+      "height": 1.5,
+      "end_x": 26,
+      "end_y": 49,
+      "speed": 5
+    },
+    {
+      "type": "MOVING_PLATFORM",
+      "x": 26,
+      "y": 39,
+      "width": 6,
+      "height": 1.5,
+      "end_x": 4,
+      "end_y": 39,
+      "speed": 4
+    },
+    {
+      "type": "MOVING_PLATFORM",
+      "x": 4,
+      "y": 29,
+      "width": 6,
+      "height": 1.5,
+      "end_x": 26,
+      "end_y": 29,
+      "speed": 5
+    },
+    {
+      "type": "MOVING_PLATFORM",
+      "x": 26,
+      "y": 19,
+      "width": 6,
+      "height": 1.5,
+      "end_x": 4,
+      "end_y": 19,
+      "speed": 4
+    },
+    {
+      "type": "BLADE",
+      "x": 8,
+      "y": 56,
+      "width": 4,
+      "height": 4,
+      "radius": 2,
+      "angular_speed": 6
+    },
+    {
+      "type": "BLADE",
+      "x": 28,
+      "y": 56,
+      "width": 4,
+      "height": 4,
+      "radius": 2,
+      "angular_speed": -6
+    },
+    {
+      "type": "BLADE",
+      "x": 18,
+      "y": 9,
+      "width": 4,
+      "height": 4,
+      "radius": 2.5,
+      "angular_speed": 5
+    },
+    {
+      "type": "SPIKE",
+      "x": 16,
+      "y": 55.5,
+      "width": 4,
+      "height": 2
+    },
+    {
+      "type": "SPIKE",
+      "x": 16,
+      "y": 45.5,
+      "width": 4,
+      "height": 2
+    },
+    {
+      "type": "SPIKE",
+      "x": 16,
+      "y": 35.5,
+      "width": 4,
+      "height": 2
+    },
+    {
+      "type": "SPIKE",
+      "x": 16,
+      "y": 25.5,
+      "width": 4,
+      "height": 2
+    },
+    {
+      "type": "BOUNCE_PAD",
+      "x": 2,
+      "y": 34,
+      "width": 3,
+      "height": 1.5
+    },
+    {
+      "type": "BOUNCE_PAD",
+      "x": 31,
+      "y": 14,
+      "width": 3,
+      "height": 1.5
+    },
+    {
+      "type": "GRAVITY_CHANGER",
+      "x": 32,
+      "y": 48,
+      "width": 2,
+      "height": 2,
+      "direction": "DOWN"
+    },
+    {
+      "type": "GRAVITY_CHANGER",
+      "x": 2,
+      "y": 28,
+      "width": 2,
+      "height": 2,
+      "direction": "RIGHT"
+    }
   ]
 }

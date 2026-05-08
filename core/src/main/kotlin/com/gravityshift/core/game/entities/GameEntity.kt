@@ -9,6 +9,8 @@ abstract class GameEntity(val id: String) {
 
     abstract fun update(delta: Float)
     abstract fun renderShapes(renderer: ShapeRenderer)
+    /** Drawn after all entity sprites (e.g. effects that should sit on top of textures). */
+    open fun renderShapesForeground(renderer: ShapeRenderer) {}
     open fun renderSprites(batch: SpriteBatch) {}
     open fun dispose() {}
 }
