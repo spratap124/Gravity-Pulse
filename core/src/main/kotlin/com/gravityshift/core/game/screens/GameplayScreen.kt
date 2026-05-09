@@ -32,6 +32,7 @@ import com.gravityshift.core.game.rendering.HudLevelInfo
 import com.gravityshift.core.game.rendering.HudRenderer
 import com.gravityshift.core.game.state.GameSession
 import com.gravityshift.core.game.state.GameState
+import kotlin.math.min
 
 class GameplayScreen(
     private val game: GravityShiftGame,
@@ -120,7 +121,7 @@ class GameplayScreen(
             eventBus.flush()
         }
 
-        viewport.apply()
+        updatePlayViewport()
         gameRenderer.begin()
         gameRenderer.renderBackground(level.meta.gridWidth.toFloat(), level.meta.gridHeight.toFloat())
         gameRenderer.renderEntities(entities, ball)
@@ -138,7 +139,7 @@ class GameplayScreen(
     }
 
     override fun resize(width: Int, height: Int) {
-        viewport.update(width, height, true)
+        updatePlayViewport()
     }
 
     override fun hide() {
@@ -212,8 +213,31 @@ class GameplayScreen(
 
         world.setContactListener(GameplayContactListener(eventBus))
 
+        updatePlayViewport()
+    }
+
+    /**
+     * Positions the world [FitViewport] inside a sub-rectangle of the screen so the level aspect
+     * is preserved. On compact phones we increase vertical insets so the playfield height shrinks
+     * (avoids an overly tall canvas next to the HUD / frame).
+     */
+    private fun updatePlayViewport() {
+        val sw = Gdx.graphics.width
+        val sh = Gdx.graphics.height
+        if (sw < 2 || sh < 2) return
+
+        val shortSide = min(sw, sh)
+        val fx = GameConstants.PLAY_AREA_INSET_X_FRAC
+        val fy = GameConstants.resolvePlayAreaInsetYFrac(shortSide)
+
+        val innerX = (sw * fx).toInt()
+        val innerY = (sh * fy).toInt()
+        val innerW = (sw * (1f - 2f * fx)).toInt().coerceAtLeast(2)
+        val innerH = (sh * (1f - 2f * fy)).toInt().coerceAtLeast(2)
+
         viewport.setWorldSize(level.meta.gridWidth.toFloat(), level.meta.gridHeight.toFloat())
-        viewport.update(Gdx.graphics.width, Gdx.graphics.height, true)
+        viewport.setScreenBounds(innerX, innerY, innerW, innerH)
+        viewport.apply(true)
         camera.position.set(level.meta.gridWidth / 2f, level.meta.gridHeight / 2f, 0f)
         camera.update()
     }
