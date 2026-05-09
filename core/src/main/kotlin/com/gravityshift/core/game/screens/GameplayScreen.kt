@@ -11,6 +11,8 @@ import com.gravityshift.core.GravityShiftGame
 import com.gravityshift.core.game.audio.AudioManager
 import com.gravityshift.core.game.audio.SfxType
 import com.gravityshift.core.game.config.GameConstants
+import com.gravityshift.core.game.layout.GameLayout
+import com.gravityshift.core.game.layout.GameplayLayout
 import com.gravityshift.core.game.entities.BallEntity
 import com.gravityshift.core.game.entities.BouncePadEntity
 import com.gravityshift.core.game.entities.GameEntity
@@ -32,7 +34,6 @@ import com.gravityshift.core.game.rendering.HudLevelInfo
 import com.gravityshift.core.game.rendering.HudRenderer
 import com.gravityshift.core.game.state.GameSession
 import com.gravityshift.core.game.state.GameState
-import kotlin.math.min
 
 class GameplayScreen(
     private val game: GravityShiftGame,
@@ -121,12 +122,25 @@ class GameplayScreen(
             eventBus.flush()
         }
 
-        updatePlayViewport()
-        gameRenderer.begin()
-        gameRenderer.renderBackground(level.meta.gridWidth.toFloat(), level.meta.gridHeight.toFloat())
+        val sw = Gdx.graphics.width
+        val sh = Gdx.graphics.height
+        val (layout, hudCtx) = computeLayout()
+
+        applyGameplayViewport(layout)
+
+        gameRenderer.clearScreen()
+
+        Gdx.gl.glViewport(0, 0, sw, sh)
+        gameRenderer.renderBackgroundFullScreen(sw.toFloat(), sh.toFloat())
+
+        Gdx.gl.glViewport(layout.viewportX, layout.viewportY, layout.viewportWidth, layout.viewportHeight)
         gameRenderer.renderEntities(entities, ball)
 
-        Gdx.gl.glViewport(0, 0, Gdx.graphics.width, Gdx.graphics.height)
+        Gdx.gl.glViewport(0, 0, sw, sh)
+        gameRenderer.renderGameplayBorderScreenSpace(
+            layout.screenRectX, layout.screenRectY, layout.screenRectW, layout.screenRectH
+        )
+
         val currentNum = levelId.removePrefix("level_").toIntOrNull() ?: 1
         val hudInfo = HudLevelInfo(
             levelName = level.meta.name.uppercase(),
@@ -135,11 +149,11 @@ class GameplayScreen(
             parSwipes = level.meta.parSwipeCount,
             stars = saveManager.getStars(levelId)
         )
-        hudRenderer.render(session, hudInfo)
+        hudRenderer.render(session, hudInfo, hudCtx)
     }
 
     override fun resize(width: Int, height: Int) {
-        updatePlayViewport()
+        applyGameplayViewport(computeLayout().first)
     }
 
     override fun hide() {
@@ -213,32 +227,24 @@ class GameplayScreen(
 
         world.setContactListener(GameplayContactListener(eventBus))
 
-        updatePlayViewport()
+        applyGameplayViewport(computeLayout().first)
     }
 
-    /**
-     * Positions the world [FitViewport] inside a sub-rectangle of the screen so the level aspect
-     * is preserved. On compact phones we increase vertical insets so the playfield height shrinks
-     * (avoids an overly tall canvas next to the HUD / frame).
-     */
-    private fun updatePlayViewport() {
-        val sw = Gdx.graphics.width
-        val sh = Gdx.graphics.height
-        if (sw < 2 || sh < 2) return
+    private fun computeLayout() = GameLayout.compute(
+        Gdx.graphics.width,
+        Gdx.graphics.height,
+        Gdx.graphics.density,
+        game.safeInsets,
+        level.meta.gridWidth.toFloat(),
+        level.meta.gridHeight.toFloat()
+    )
 
-        val shortSide = min(sw, sh)
-        val fx = GameConstants.PLAY_AREA_INSET_X_FRAC
-        val fy = GameConstants.resolvePlayAreaInsetYFrac(shortSide)
-
-        val innerX = (sw * fx).toInt()
-        val innerY = (sh * fy).toInt()
-        val innerW = (sw * (1f - 2f * fx)).toInt().coerceAtLeast(2)
-        val innerH = (sh * (1f - 2f * fy)).toInt().coerceAtLeast(2)
-
-        viewport.setWorldSize(level.meta.gridWidth.toFloat(), level.meta.gridHeight.toFloat())
-        viewport.setScreenBounds(innerX, innerY, innerW, innerH)
+    private fun applyGameplayViewport(layout: GameplayLayout) {
+        if (layout.viewportWidth < 2 || layout.viewportHeight < 2) return
+        viewport.setWorldSize(layout.worldWidth, layout.worldHeight)
+        viewport.setScreenBounds(layout.viewportX, layout.viewportY, layout.viewportWidth, layout.viewportHeight)
         viewport.apply(true)
-        camera.position.set(level.meta.gridWidth / 2f, level.meta.gridHeight / 2f, 0f)
+        camera.position.set(layout.worldWidth / 2f, layout.worldHeight / 2f, 0f)
         camera.update()
     }
 

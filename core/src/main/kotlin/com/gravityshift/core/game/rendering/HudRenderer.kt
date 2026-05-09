@@ -1,20 +1,31 @@
 package com.gravityshift.core.game.rendering
 
+import com.badlogic.gdx.Application
 import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.graphics.Color
 import com.badlogic.gdx.graphics.GL20
+import com.badlogic.gdx.graphics.Pixmap
 import com.badlogic.gdx.graphics.Texture
 import com.badlogic.gdx.graphics.g2d.BitmapFont
 import com.badlogic.gdx.graphics.g2d.GlyphLayout
 import com.badlogic.gdx.graphics.g2d.SpriteBatch
+import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator
+import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator.FreeTypeFontParameter
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer
 import com.badlogic.gdx.math.Matrix4
 import com.badlogic.gdx.math.Rectangle
+import com.gravityshift.core.game.config.SafeInsets
 import com.gravityshift.core.game.gravity.GravityDirection
+import com.gravityshift.core.game.layout.GameLayout
+import com.gravityshift.core.game.layout.HudLayoutContext
 import com.gravityshift.core.game.state.GameSession
 import com.gravityshift.core.game.state.GameState
 import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 enum class HudButton {
     PAUSE,
@@ -37,12 +48,14 @@ class HudRenderer {
 
     private val batch = SpriteBatch()
     private val sr = ShapeRenderer().apply { setAutoShapeType(true) }
-    private val titleFont = BitmapFont().apply { data.setScale(2.8f) }
-    private val labelFont = BitmapFont().apply { data.setScale(2f) }
-    private val smallFont = BitmapFont().apply { data.setScale(1.6f) }
-    private val bigTitleFont = BitmapFont().apply { data.setScale(3.5f) }
-    private val btnFont = BitmapFont().apply { data.setScale(2.2f) }
+    private var titleFont: BitmapFont = BitmapFont()
+    private var labelFont: BitmapFont = BitmapFont()
+    private var smallFont: BitmapFont = BitmapFont()
+    private var bigTitleFont: BitmapFont = BitmapFont()
+    private var btnFont: BitmapFont = BitmapFont()
     private val layout = GlyphLayout()
+
+    private var orbitronAttempted = false
 
     private val restartTexture: Texture? = runCatching {
         Texture(Gdx.files.internal("textures/btn_restart.png")).apply {
@@ -50,8 +63,16 @@ class HudRenderer {
         }
     }.getOrNull()
 
+    private val topHudBgTexture: Texture? = loadTopHudBackgroundTexture()
+
+    private val pauseButtonTexture: Texture? = runCatching {
+        Texture(Gdx.files.internal("textures/pause_button.png")).apply {
+            setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
+        }
+    }.getOrNull()
+
     private val buttonBounds = mutableMapOf<HudButton, Rectangle>()
-    private var elapsed = 0f
+    private var hudAnimTime = 0f
 
     fun hitTest(screenX: Float, screenY: Float): HudButton? {
         val y = Gdx.graphics.height - screenY
@@ -61,11 +82,14 @@ class HudRenderer {
         return null
     }
 
-    fun render(session: GameSession, info: HudLevelInfo) {
-        elapsed += Gdx.graphics.deltaTime
+    fun render(session: GameSession, info: HudLevelInfo, ctx: HudLayoutContext) {
         buttonBounds.clear()
-        val w = Gdx.graphics.width.toFloat()
-        val h = Gdx.graphics.height.toFloat()
+        hudAnimTime += Gdx.graphics.deltaTime.coerceAtMost(0.083f)
+        ensureOrbitronFonts(ctx.uiScale)
+        applyFontScales(ctx.uiScale)
+
+        val w = ctx.screenWidth
+        val h = ctx.screenHeight
         val matrix = Matrix4().setToOrtho2D(0f, 0f, w, h)
 
         Gdx.gl.glEnable(GL20.GL_BLEND)
@@ -73,328 +97,516 @@ class HudRenderer {
 
         if (session.state == GameState.PLAYING || session.state == GameState.PAUSED ||
             session.state == GameState.GAME_OVER || session.state == GameState.LEVEL_COMPLETE) {
-            renderTopBar(matrix, session, info, w, h)
-            renderBottomBar(matrix, info, w, h)
+            renderTopBar(matrix, session, info, ctx)
+            renderBottomBar(matrix, info, ctx)
         }
 
         when (session.state) {
-            GameState.PAUSED -> renderPausedOverlay(matrix, w, h)
-            GameState.GAME_OVER -> renderGameOverOverlay(matrix, w, h)
-            GameState.LEVEL_COMPLETE -> renderLevelCompleteOverlay(matrix, session, w, h)
+            GameState.PAUSED -> renderPausedOverlay(matrix, ctx)
+            GameState.GAME_OVER -> renderGameOverOverlay(matrix, ctx)
+            GameState.LEVEL_COMPLETE -> renderLevelCompleteOverlay(matrix, session, ctx)
             else -> {}
         }
     }
 
-    // Legacy compat: old signature still works
+    fun render(session: GameSession, info: HudLevelInfo) {
+        val sw = Gdx.graphics.width
+        val sh = Gdx.graphics.height
+        val (_, ctx) = GameLayout.compute(
+            sw, sh, Gdx.graphics.density, SafeInsets(), 36f, 64f
+        )
+        render(session, info, ctx)
+    }
+
     fun render(session: GameSession, levelName: String, parSwipes: Int) {
         render(session, HudLevelInfo(levelName, 1, 1, parSwipes, 0))
     }
 
-    // ─── TOP BAR ─────────────────────────────────────────────────────────────────
+    /**
+     * Desktop/iOS: loads Orbitron via FreeType. **Android:** skipped — gdx-freetype + variable TTFs are a
+     * common source of native crashes; HUD uses the default LibGDX bitmap font there.
+     */
+    private fun ensureOrbitronFonts(uiScale: Float) {
+        if (orbitronAttempted) return
+        if (Gdx.app.type == Application.ApplicationType.Android) {
+            orbitronAttempted = true
+            return
+        }
 
-    private fun renderTopBar(matrix: Matrix4, session: GameSession, info: HudLevelInfo, w: Float, h: Float) {
-        val barH = 130f
-        val margin = 16f
+        val file = Gdx.files.internal(ORBITRON_VARIABLE)
+        if (!file.exists()) {
+            orbitronAttempted = true
+            return
+        }
+
+        val gen = try {
+            FreeTypeFontGenerator(file)
+        } catch (t: Throwable) {
+            Gdx.app.error(TAG, "FreeType generator failed for Orbitron", t)
+            orbitronAttempted = true
+            return
+        }
+
+        val chars = FreeTypeFontGenerator.DEFAULT_CHARS + ORBITRON_EXTRA_CHARS
+        val d = Gdx.graphics.density.coerceIn(1f, 4f)
+        val u = uiScale.coerceIn(0.92f, 1.2f)
+
+        fun pixelSize(mult: Float): Int =
+            (17f * mult * u * sqrt(d)).toInt().coerceIn(11, 56)
+
+        fun param(mult: Float) = FreeTypeFontParameter().apply {
+            size = pixelSize(mult)
+            characters = chars
+            incremental = true
+            minFilter = Texture.TextureFilter.Linear
+            magFilter = Texture.TextureFilter.Linear
+        }
+
+        val built = mutableListOf<BitmapFont>()
+        try {
+            built.add(gen.generateFont(param(1.42f)))
+            built.add(gen.generateFont(param(1.12f)))
+            built.add(gen.generateFont(param(0.70f)))
+            built.add(gen.generateFont(param(1.62f)))
+            built.add(gen.generateFont(param(0.96f)))
+            titleFont.dispose()
+            labelFont.dispose()
+            smallFont.dispose()
+            bigTitleFont.dispose()
+            btnFont.dispose()
+            titleFont = built[0]
+            labelFont = built[1]
+            smallFont = built[2]
+            bigTitleFont = built[3]
+            btnFont = built[4]
+            built.clear()
+        } catch (t: Throwable) {
+            built.forEach { it.dispose() }
+            Gdx.app.error(TAG, "Orbitron font generation failed", t)
+        } finally {
+            gen.dispose()
+            orbitronAttempted = true
+        }
+    }
+
+    /** Uniform scale for ui density; relative emphasis uses temporary setScale multipliers in draw methods. */
+    private fun applyFontScales(uiScale: Float) {
+        val u = uiScale.coerceIn(0.92f, 1.2f)
+        titleFont.data.setScale(u)
+        labelFont.data.setScale(u)
+        smallFont.data.setScale(u)
+        bigTitleFont.data.setScale(u)
+        btnFont.data.setScale(u)
+    }
+
+    private fun pulse01(t: Float, hz: Float): Float =
+        sin(t * hz * Math.PI.toFloat() * 2f) * 0.5f + 0.5f
+
+    /** Single command strip: dark layered panel, minimal outline; accent toward gameplay edge. */
+    private fun renderCommandStripBase(
+        x: Float, y: Float, w: Float, h: Float, s: Float,
+        accentTowardTop: Boolean,
+        breath: Float
+    ) {
+        sr.color = NeonTheme.HUD_PANEL_BASE
+        sr.rect(x, y, w, h)
+        sr.color = Color(NeonTheme.HUD_PANEL_RISE.r, NeonTheme.HUD_PANEL_RISE.g, NeonTheme.HUD_PANEL_RISE.b, 0.38f)
+        if (accentTowardTop) {
+            sr.rect(x, y + h * 0.45f, w, h * 0.55f)
+        } else {
+            sr.rect(x, y, w, h * 0.55f)
+        }
+        val edgeA = 0.11f + 0.12f * breath
+        val edgeH = max(1.8f, 2.2f * s)
+        sr.color = Color(NeonTheme.HUD_RIM_PURPLE.r, NeonTheme.HUD_RIM_PURPLE.g, NeonTheme.HUD_RIM_PURPLE.b, edgeA * 0.55f)
+        if (accentTowardTop) {
+            sr.rect(x, y + h - edgeH, w, edgeH)
+        } else {
+            sr.rect(x, y, w, edgeH)
+        }
+        sr.color = Color(NeonTheme.HUD_RIM_CYAN.r, NeonTheme.HUD_RIM_CYAN.g, NeonTheme.HUD_RIM_CYAN.b, edgeA)
+        if (accentTowardTop) {
+            sr.rect(x, y + h - edgeH * 0.55f, w, edgeH * 0.55f)
+        } else {
+            sr.rect(x, y, w, edgeH * 0.55f)
+        }
+    }
+
+    // ─── TOP BAR — unified modular command bar ──────────────────────────────────
+
+    private fun renderTopBar(matrix: Matrix4, session: GameSession, info: HudLevelInfo, ctx: HudLayoutContext) {
+        val s = ctx.uiScale
+        val barH = ctx.topBarHeightPx
+        val topBarBottom = ctx.topHudRectBottomY
+        val moduleX = ctx.moduleContentX
+        val moduleW = ctx.moduleContentW
+        val breath = pulse01(hudAnimTime, 0.33f)
+
+        val u = ctx.uiScale.coerceIn(0.92f, 1.2f)
+        titleFont.data.setScale(u * 1.50f)
+        val titleStr = info.levelName.uppercase()
+        layout.setText(titleFont, titleStr)
+        val titleCx = moduleX + moduleW * 0.5f
+        val barMidY = topBarBottom + barH * 0.5f
+        val titleBaseline = barMidY + layout.height * 0.38f
+        val dotsAboveY = titleBaseline + layout.height * 0.95f + 10f * s
+
+        val colL = moduleW * 0.245f
+        val colR = moduleW * 0.30f
+        val colC = moduleW - colL - colR
+        val cxMid = moduleX + colL + colC / 2f
+        val useArtBanner = topHudBgTexture != null
+
+        val innerPadL = 10f * s
+        val gravR = min(min(26f * s, barH * 0.32f), 30f * s).coerceAtLeast(12f * s)
+        val gravCx = moduleX + innerPadL + gravR
+        val gravCy = barMidY
+
+        val pausePlay = session.state == GameState.PLAYING
+        val innerPad = 10f * s
+        val gapTimerPause = 12f * s
+        val pauseNudge = 28f * s
+
+        var pauseDrawSize = 0f
+        var pauseX = 0f
+        var pauseY = 0f
+        var timerReservedW = 0f
+        var timerCx = 0f
+        var timerMidY = topBarBottom + barH / 2f
+
+        if (useArtBanner) {
+            if (pausePlay) {
+                pauseDrawSize = min(barH * 0.76f, 54f * s).coerceAtMost(barH - 8f * s)
+                    .coerceAtLeast(max(36f * s, ctx.minTouchPx * 0.68f))
+                pauseX = moduleX + moduleW - innerPad - pauseDrawSize - pauseNudge
+                val pauseYDown = 12f * s
+                pauseY = topBarBottom + (barH - pauseDrawSize) / 2f - pauseYDown
+                val rightColumnLeft = moduleX + moduleW - colR
+                timerReservedW = min(
+                    132f * s,
+                    max(68f * s, pauseX - gapTimerPause - rightColumnLeft - 6f * s)
+                )
+                timerCx = pauseX - gapTimerPause - timerReservedW / 2f
+                val padTouch = max(4f * s, (ctx.minTouchPx - pauseDrawSize) / 2f)
+                buttonBounds[HudButton.PAUSE] = Rectangle(
+                    pauseX - padTouch, pauseY - padTouch,
+                    pauseDrawSize + padTouch * 2f, pauseDrawSize + padTouch * 2f
+                )
+            } else {
+                timerReservedW = min(140f * s, colR - 16f * s)
+                timerCx = moduleX + moduleW - colR * 0.52f
+            }
+        }
+
+        val titleBandW = (colC - 20f * s).coerceAtLeast(80f * s)
+        val titleBandX = cxMid - titleBandW / 2f
+        val titleBandH = min(barH - 10f * s, 46f * s)
+        val titleBandY = topBarBottom + barH - titleBandH - 5f * s
+
+        batch.projectionMatrix = matrix
+        batch.begin()
+        batch.setColor(1f, 1f, 1f, 1f)
+        if (useArtBanner) {
+            topHudBgTexture?.let { batch.draw(it, moduleX, topBarBottom, moduleW, barH) }
+        }
+        batch.end()
 
         sr.projectionMatrix = matrix
         sr.begin(ShapeRenderer.ShapeType.Filled)
 
-        // Top bar background panel
-        sr.color = Color(0.02f, 0.02f, 0.06f, 0.85f)
-        sr.rect(0f, h - barH, w, barH)
-
-        // Bottom edge glow line
-        sr.color = Color(0f, 0.5f, 0.8f, 0.5f)
-        sr.rect(0f, h - barH, w, 1.5f)
-        sr.color = Color(0f, 0.4f, 0.7f, 0.2f)
-        sr.rect(0f, h - barH - 3f, w, 3f)
-
-        // --- Gravity Direction Indicator (top-left) ---
-        val gravCx = margin + 38f
-        val gravCy = h - barH / 2f + 10f
-        renderGravityIndicator(session.gravityDirection, gravCx, gravCy)
-
-        // --- Pause Button (top-right) ---
-        if (session.state == GameState.PLAYING) {
-            val pauseSize = 56f
-            val pauseX = w - margin - pauseSize
-            val pauseY = h - barH / 2f - pauseSize / 2f + 10f
-            buttonBounds[HudButton.PAUSE] = Rectangle(pauseX - 8f, pauseY - 8f, pauseSize + 16f, pauseSize + 16f)
-            renderPauseBtn(pauseX, pauseY, pauseSize)
+        if (!useArtBanner) {
+            renderCommandStripBase(moduleX, topBarBottom, moduleW, barH, s, accentTowardTop = false, breath = breath)
+            val divA = 0.045f + 0.02f * breath
+            sr.color = Color(1f, 1f, 1f, divA)
+            sr.rect(moduleX + colL - 0.5f * s, topBarBottom + barH * 0.12f, max(1f, s * 0.75f), barH * 0.76f)
+            sr.rect(moduleX + colL + colC - 0.5f * s, topBarBottom + barH * 0.12f, max(1f, s * 0.75f), barH * 0.76f)
         }
 
-        // --- Timer (right of center, before pause) ---
-        val timerX = w - margin - 140f
-        val timerY = h - barH / 2f + 10f
-        renderTimerPanel(session.timerSec, timerX, timerY)
+        renderGravityIndicator(session.gravityDirection, gravCx, gravCy, gravR)
+
+        if (!useArtBanner) {
+            val pauseSize = if (pausePlay) {
+                max(40f * s, ctx.minTouchPx * 0.76f).coerceAtMost(47f * s)
+            } else 0f
+            val capH = (barH - 13f * s).coerceAtLeast(22f * s)
+            val capY = topBarBottom + (barH - capH) / 2f
+            val rightPad = 9f * s
+            val timerSlotW = (colR - 18f * s - if (pausePlay) pauseSize else 0f).coerceAtLeast(76f * s)
+            val combinedW = timerSlotW + if (pausePlay) pauseSize else 0f
+            val capX = moduleX + moduleW - colR + rightPad + ((colR - rightPad * 2f - combinedW) / 2f).coerceAtLeast(0f)
+            timerCx = capX + timerSlotW / 2f
+            timerMidY = capY + capH / 2f
+
+            if (pausePlay) {
+                val pX = capX + timerSlotW - pauseNudge
+                val pY = capY + (capH - pauseSize) / 2f
+                val padTouch = max(4f * s, (ctx.minTouchPx - pauseSize) / 2f)
+                buttonBounds[HudButton.PAUSE] = Rectangle(
+                    pX - padTouch, pY - padTouch,
+                    pauseSize + padTouch * 2f, pauseSize + padTouch * 2f
+                )
+                renderPauseIntegrated(pX, pY, pauseSize, s, breath)
+                pauseDrawSize = pauseSize
+                pauseX = pX
+                pauseY = pY
+            }
+
+            sr.color = Color(0.07f, 0.06f, 0.14f, 0.52f)
+            sr.rect(titleBandX, titleBandY, titleBandW, titleBandH)
+            sr.color = Color(
+                NeonTheme.HUD_GLOW_PURPLE_SOFT.r,
+                NeonTheme.HUD_GLOW_PURPLE_SOFT.g,
+                NeonTheme.HUD_GLOW_PURPLE_SOFT.b,
+                0.12f + 0.06f * breath
+            )
+            sr.rect(titleBandX, titleBandY + titleBandH - max(2f, 2f * s), titleBandW, max(2f, 2f * s))
+
+            val scanW = 22f * s
+            val scanTravel = titleBandW - scanW - 10f * s
+            val scanX = titleBandX + 5f * s + (floor((hudAnimTime * 38f) % max(1f, scanTravel + 1f)))
+            sr.color = Color(
+                NeonTheme.HUD_RIM_CYAN.r,
+                NeonTheme.HUD_RIM_CYAN.g,
+                NeonTheme.HUD_RIM_CYAN.b,
+                0.18f + 0.12f * pulse01(hudAnimTime, 0.9f)
+            )
+            sr.rect(scanX, titleBandY + 4f * s, scanW, max(1f, 1.15f * s))
+        } else {
+            if (pausePlay && pauseButtonTexture == null) {
+                renderPauseIntegrated(pauseX, pauseY, pauseDrawSize, s, breath)
+            }
+        }
+
+        if (!useArtBanner) {
+            val tcx = moduleX + moduleW * 0.5f
+            val accentY = topBarBottom + barH * 0.13f
+            val accA = 0.32f + 0.22f * breath
+            sr.color = Color(NeonTheme.HUD_RIM_CYAN.r, NeonTheme.HUD_RIM_CYAN.g, NeonTheme.HUD_RIM_CYAN.b, accA * 0.65f)
+            sr.rect(tcx - 44f * s, accentY, 88f * s, max(1.1f, 1.45f * s))
+            sr.color = Color(NeonTheme.HUD_RIM_CYAN.r, NeonTheme.HUD_RIM_CYAN.g, NeonTheme.HUD_RIM_CYAN.b, 0.88f + 0.12f * pulse01(hudAnimTime, 1.2f))
+            sr.circle(tcx, accentY + max(0.75f, s * 0.85f), max(3f, 3.4f * s), 16)
+        }
 
         sr.end()
 
-        // --- Text elements ---
         batch.projectionMatrix = matrix
         batch.begin()
+        batch.setColor(1f, 1f, 1f, 1f)
+        if (pausePlay) {
+            pauseButtonTexture?.let { tex ->
+                batch.draw(tex, pauseX, pauseY, pauseDrawSize, pauseDrawSize)
+            }
+        }
 
-        // Swipe counter (below gravity indicator)
-        smallFont.color = NeonTheme.UI_TEXT
-        val swipeLabel = "SWIPES"
-        layout.setText(smallFont, swipeLabel)
-        smallFont.draw(batch, swipeLabel, gravCx - layout.width / 2f, gravCy - 38f)
+        smallFont.data.setScale(u * 1.02f)
+        renderMissionDots(info.stars, titleCx, dotsAboveY, s)
 
-        labelFont.color = NeonTheme.BALL_CORE
-        val swipeVal = "${session.swipeCount}/${info.parSwipes}"
-        layout.setText(labelFont, swipeVal)
-        labelFont.draw(batch, swipeVal, gravCx - layout.width / 2f, gravCy - 52f)
+        titleFont.data.setScale(u * 1.50f)
+        titleFont.color = NeonTheme.HUD_TEXT_PRIMARY
+        layout.setText(titleFont, titleStr)
+        titleFont.draw(batch, titleStr, titleCx - layout.width * 0.5f, titleBaseline)
 
-        // Level name (center top)
-        titleFont.color = NeonTheme.UI_TEXT
-        layout.setText(titleFont, info.levelName)
-        titleFont.draw(batch, info.levelName, (w - layout.width) / 2f, h - 18f)
-
-        // Stars below level name
-        val starsY = h - 58f
-        renderStars(info.stars, w / 2f, starsY)
-
-        // Timer value text (over the timer panel)
-        labelFont.color = NeonTheme.UI_TEXT
-        val timerStr = "%.1fs".format(session.timerSec)
+        val totalSec = session.timerSec.toInt().coerceAtLeast(0)
+        val timerStr = "%02d:%02d".format(totalSec / 60, totalSec % 60)
+        val warn = session.timerSec
+        val timerCol = when {
+            warn < 5f -> NeonTheme.HUD_CRITICAL.cpy().lerp(NeonTheme.HUD_WARNING, pulse01(hudAnimTime, 2.8f))
+            warn < 10f -> NeonTheme.HUD_WARNING
+            else -> NeonTheme.HUD_TEXT_PRIMARY
+        }
+        labelFont.data.setScale(u * 1.58f)
+        labelFont.color = timerCol
         layout.setText(labelFont, timerStr)
-        labelFont.draw(batch, timerStr, timerX - layout.width / 2f + 18f, timerY + layout.height / 2f)
+        val tw = layout.width
+        labelFont.draw(batch, timerStr, timerCx - tw / 2f, timerMidY + layout.height / 2f)
+
+        val swipeTextX = gravCx + gravR + 10f * s
+        val swipeNumY = gravCy - 8f * s
+        val swipeLblY = swipeNumY + 17f * s
+        labelFont.data.setScale(u * 1.28f)
+        labelFont.color = NeonTheme.HUD_TEXT_PRIMARY
+        val swipeValStr = "${session.swipeCount}"
+        layout.setText(labelFont, swipeValStr)
+        labelFont.draw(batch, swipeValStr, swipeTextX, swipeNumY)
+        smallFont.data.setScale(u * 0.96f)
+        smallFont.color = NeonTheme.HUD_TEXT_MUTED
+        layout.setText(smallFont, "SWIPES")
+        smallFont.draw(batch, "SWIPES", swipeTextX, swipeLblY)
+
+        applyFontScales(ctx.uiScale)
+        smallFont.color = NeonTheme.HUD_TEXT_MUTED
 
         batch.end()
     }
 
-    private fun renderGravityIndicator(direction: GravityDirection, cx: Float, cy: Float) {
-        val radius = 28f
+    private fun renderGravityIndicator(direction: GravityDirection, cx: Float, cy: Float, radius: Float) {
+        val k = (radius / 28f).coerceIn(0.85f, 1.35f)
+        sr.color = Color(0.035f, 0.04f, 0.1f, 0.95f)
+        sr.circle(cx, cy, radius + 3f * k, 24)
 
-        // Dark background circle
-        sr.color = Color(0.03f, 0.04f, 0.1f, 0.9f)
-        sr.circle(cx, cy, radius + 4f, 24)
+        sr.color = Color(NeonTheme.HUD_RIM_PURPLE.r, NeonTheme.HUD_RIM_PURPLE.g, NeonTheme.HUD_RIM_PURPLE.b, 0.35f)
+        sr.circle(cx, cy, radius + 1.2f * k, 24)
 
-        // Neon ring
-        sr.color = Color(NeonTheme.BALL_CORE.r, NeonTheme.BALL_CORE.g, NeonTheme.BALL_CORE.b, 0.6f)
-        sr.circle(cx, cy, radius + 2f, 24)
-        sr.color = Color(0.03f, 0.04f, 0.1f, 1f)
-        sr.circle(cx, cy, radius - 1f, 24)
+        sr.color = Color(0.04f, 0.045f, 0.11f, 1f)
+        sr.circle(cx, cy, radius - 1f * k, 24)
 
-        // Direction arrow
-        sr.color = NeonTheme.BALL_CORE
+        sr.color = Color(NeonTheme.HUD_RIM_CYAN.r, NeonTheme.HUD_RIM_CYAN.g, NeonTheme.HUD_RIM_CYAN.b, 0.95f)
         val angle = when (direction) {
             GravityDirection.DOWN -> -Math.PI.toFloat() / 2f
             GravityDirection.UP -> Math.PI.toFloat() / 2f
             GravityDirection.LEFT -> Math.PI.toFloat()
             GravityDirection.RIGHT -> 0f
         }
-        val arrowLen = radius * 0.7f
+        val arrowLen = radius * 0.68f
         val tipX = cx + cos(angle) * arrowLen
         val tipY = cy + sin(angle) * arrowLen
-        val perpX = -sin(angle) * 9f
-        val perpY = cos(angle) * 9f
+        val perp = 8f * k
+        val perpX = -sin(angle) * perp
+        val perpY = cos(angle) * perp
 
         sr.triangle(
-            cx - cos(angle) * 8f + perpX, cy - sin(angle) * 8f + perpY,
-            cx - cos(angle) * 8f - perpX, cy - sin(angle) * 8f - perpY,
+            cx - cos(angle) * 7f * k + perpX, cy - sin(angle) * 7f * k + perpY,
+            cx - cos(angle) * 7f * k - perpX, cy - sin(angle) * 7f * k - perpY,
             tipX, tipY
         )
     }
 
-    private fun renderPauseBtn(x: Float, y: Float, size: Float) {
+    private fun renderPauseIntegrated(x: Float, y: Float, size: Float, s: Float, breath: Float) {
         val cx = x + size / 2f
         val cy = y + size / 2f
-        val r = size / 2f
+        val dim = NeonTheme.HUD_GLOW_CYAN_SOFT.cpy()
+        dim.a = 0.12f + 0.1f * breath
+        sr.color = dim
+        sr.circle(cx, cy, size * 0.36f, 16)
 
-        // Background
-        sr.color = Color(0.03f, 0.04f, 0.1f, 0.9f)
-        sr.circle(cx, cy, r + 3f, 20)
-
-        // Neon ring
-        sr.color = Color(NeonTheme.UI_TEXT.r, NeonTheme.UI_TEXT.g, NeonTheme.UI_TEXT.b, 0.5f)
-        sr.circle(cx, cy, r + 1f, 20)
-        sr.color = Color(0.03f, 0.04f, 0.1f, 1f)
-        sr.circle(cx, cy, r - 2f, 20)
-
-        // Pause bars
-        sr.color = NeonTheme.UI_TEXT
-        val barW = 6f
-        val barH = 20f
-        val gap = 5f
+        sr.color = Color(NeonTheme.HUD_TEXT_PRIMARY.r, NeonTheme.HUD_TEXT_PRIMARY.g, NeonTheme.HUD_TEXT_PRIMARY.b, 0.9f)
+        val barW = max(2.8f, 3.2f * s)
+        val barH = 12.5f * s
+        val gap = 3f * s
         sr.rect(cx - gap - barW, cy - barH / 2f, barW, barH)
         sr.rect(cx + gap, cy - barH / 2f, barW, barH)
     }
 
-    private fun renderTimerPanel(timeSec: Float, cx: Float, cy: Float) {
-        val panelW = 110f
-        val panelH = 44f
-        val px = cx - panelW / 2f
-        val py = cy - panelH / 2f
-
-        // Panel background
-        sr.color = Color(0.03f, 0.04f, 0.1f, 0.85f)
-        sr.rect(px, py, panelW, panelH)
-
-        // Neon border
-        sr.color = Color(0f, 0.6f, 0.8f, 0.5f)
-        sr.rect(px, py, panelW, 1.5f)
-        sr.rect(px, py + panelH - 1.5f, panelW, 1.5f)
-        sr.rect(px, py, 1.5f, panelH)
-        sr.rect(px + panelW - 1.5f, py, 1.5f, panelH)
-
-        // Small clock circle
-        val clockR = 8f
-        val clockCx = px + 20f
-        val clockCy = cy
-        sr.color = NeonTheme.BALL_CORE
-        sr.circle(clockCx, clockCy, clockR, 12)
-        sr.color = Color(0.03f, 0.04f, 0.1f, 1f)
-        sr.circle(clockCx, clockCy, clockR - 2f, 12)
-        sr.color = NeonTheme.BALL_CORE
-        sr.rectLine(clockCx, clockCy, clockCx, clockCy + clockR * 0.5f, 1.5f)
-        sr.rectLine(clockCx, clockCy, clockCx + clockR * 0.4f, clockCy, 1.5f)
-    }
-
-    private fun renderStars(earnedStars: Int, cx: Float, y: Float) {
-        val starSpacing = 26f
-        val totalStars = 3
-        val startX = cx - ((totalStars - 1) * starSpacing) / 2f
-
-        for (i in 0 until totalStars) {
-            val sx = startX + i * starSpacing
-            val filled = i < earnedStars
-            if (filled) {
-                smallFont.color = NeonTheme.BALL_CORE
-                layout.setText(smallFont, "\u25C6")
+    private fun renderMissionDots(earned: Int, cx: Float, y: Float, s: Float) {
+        val spacing = 11f * s
+        for (i in 0 until 3) {
+            val filled = i < earned
+            val ph = pulse01(hudAnimTime + i * 0.37f, 0.65f)
+            val c = if (filled) {
+                NeonTheme.HUD_RIM_PURPLE.cpy().lerp(NeonTheme.HUD_GLOW_PURPLE_SOFT, ph * 0.42f)
             } else {
-                smallFont.color = Color(0.2f, 0.3f, 0.4f, 0.6f)
-                layout.setText(smallFont, "\u25C7")
+                Color(NeonTheme.HUD_RIM_PURPLE.r, NeonTheme.HUD_RIM_PURPLE.g, NeonTheme.HUD_RIM_PURPLE.b, 0.32f)
             }
-            smallFont.draw(batch, layout, sx - layout.width / 2f, y + layout.height / 2f)
+            smallFont.color = c
+            layout.setText(smallFont, if (filled) "\u25CF" else "\u25CB")
+            val sx = cx + (i - 1) * spacing
+            smallFont.draw(batch, layout, sx - layout.width / 2f, y + layout.height * 0.35f)
         }
     }
 
-    // ─── BOTTOM BAR ──────────────────────────────────────────────────────────────
+    // ─── BOTTOM BAR ───────────────────────────────────────────────────────────────
 
-    private fun renderBottomBar(matrix: Matrix4, info: HudLevelInfo, w: Float, h: Float) {
-        val barH = 80f
-        val margin = 16f
+    private fun renderBottomBar(matrix: Matrix4, info: HudLevelInfo, ctx: HudLayoutContext) {
+        val s = ctx.uiScale
+        val barH = ctx.bottomBarHeightPx
+        val barBottom = ctx.bottomHudRectBottomY
+        val moduleX = ctx.moduleContentX
+        val moduleW = ctx.moduleContentW
+        val breath = pulse01(hudAnimTime + 0.5f, 0.29f)
+
+        val pad = 10f * s
+        val restartHitW = max(52f * s, ctx.minTouchPx * 1.08f).coerceAtMost(moduleW * 0.26f)
+        val restartX = moduleX + moduleW - pad - restartHitW
+
+        val leftStripEnd = moduleX + 76f * s
+        val innerRight = restartX - 8f * s
+        val maxPod = (innerRight - leftStripEnd - 10f * s).coerceAtLeast(88f * s)
+        val levelPodW = min(min(200f * s, moduleW * 0.38f), maxPod)
+        val levelPodX = leftStripEnd + (innerRight - leftStripEnd - levelPodW) / 2f
+        val capH = (barH - 12f * s).coerceAtLeast(20f * s)
+        val capY = barBottom + (barH - capH) / 2f
 
         sr.projectionMatrix = matrix
         sr.begin(ShapeRenderer.ShapeType.Filled)
 
-        // Bottom bar background
-        sr.color = Color(0.02f, 0.02f, 0.06f, 0.85f)
-        sr.rect(0f, 0f, w, barH)
+        renderCommandStripBase(moduleX, barBottom, moduleW, barH, s, accentTowardTop = true, breath = breath)
 
-        // Top edge glow line
-        sr.color = Color(0f, 0.5f, 0.8f, 0.5f)
-        sr.rect(0f, barH - 1.5f, w, 1.5f)
-        sr.color = Color(0f, 0.4f, 0.7f, 0.2f)
-        sr.rect(0f, barH, w, 3f)
+        sr.color = Color(1f, 1f, 1f, 0.04f + 0.02f * breath)
+        sr.rect(moduleX + moduleW * 0.32f - 0.5f * s, barBottom + barH * 0.14f, max(1f, s * 0.75f), barH * 0.72f)
+        sr.rect(restartX - 0.5f * s, barBottom + barH * 0.14f, max(1f, s * 0.75f), barH * 0.72f)
 
-        // --- World panel (bottom-left) ---
-        val worldPanelW = 130f
-        val worldPanelH = 44f
-        val worldX = margin
-        val worldY = (barH - worldPanelH) / 2f
-        renderSmallPanel(worldX, worldY, worldPanelW, worldPanelH, Color(0f, 0.4f, 0.6f, 0.4f))
+        sr.color = Color(0.055f, 0.04f, 0.12f, 0.78f)
+        sr.rect(levelPodX, capY, levelPodW, capH)
+        sr.color = Color(NeonTheme.HUD_RIM_PURPLE.r, NeonTheme.HUD_RIM_PURPLE.g, NeonTheme.HUD_RIM_PURPLE.b, 0.22f + 0.1f * breath)
+        sr.rect(levelPodX, capY, levelPodW, max(2f, 2f * s))
+        sr.color = Color(NeonTheme.HUD_GLOW_PURPLE_SOFT.r, NeonTheme.HUD_GLOW_PURPLE_SOFT.g, NeonTheme.HUD_GLOW_PURPLE_SOFT.b, 0.2f)
+        sr.rect(levelPodX, capY + capH - max(2.5f, 2.8f * s), levelPodW, max(2.5f, 2.8f * s))
 
-        // Globe icon
-        val globeR = 10f
-        val globeCx = worldX + 22f
-        val globeCy = worldY + worldPanelH / 2f
-        sr.color = NeonTheme.BALL_CORE
+        val restartVisW = min(50f * s, restartHitW * 0.72f)
+        val restartVisH = capH * 0.78f
+        val restartVisX = restartX + (restartHitW - restartVisW) / 2f
+        val restartVisY = capY + (capH - restartVisH) / 2f
+        sr.color = Color(0.045f, 0.045f, 0.09f, 0.75f)
+        sr.rect(restartVisX, restartVisY, restartVisW, restartVisH)
+        sr.color = Color(NeonTheme.HUD_RIM_PURPLE.r, NeonTheme.HUD_RIM_PURPLE.g, NeonTheme.HUD_RIM_PURPLE.b, 0.14f)
+        sr.rect(restartVisX, restartVisY + restartVisH - max(1.2f, 1.4f * s), restartVisW, max(1.2f, 1.4f * s))
+
+        val wx = moduleX + pad + 2f * s
+        val globeCx = wx + 10f * s
+        val globeCy = capY + capH / 2f
+        val globeR = 7f * s
+        sr.color = Color(NeonTheme.HUD_RIM_PURPLE.r, NeonTheme.HUD_RIM_PURPLE.g, NeonTheme.HUD_RIM_PURPLE.b, 0.45f)
+        sr.circle(globeCx, globeCy, globeR + 1f, 12)
+        sr.color = Color(0.04f, 0.045f, 0.1f, 1f)
         sr.circle(globeCx, globeCy, globeR, 12)
-        sr.color = Color(0.03f, 0.04f, 0.1f, 1f)
-        sr.circle(globeCx, globeCy, globeR - 2.5f, 12)
-        sr.color = NeonTheme.BALL_CORE
-        sr.rectLine(globeCx - globeR + 2f, globeCy, globeCx + globeR - 2f, globeCy, 1.2f)
-
-        // --- Level number panel (bottom-center) ---
-        val levelPanelW = 170f
-        val levelPanelH = 50f
-        val levelX = (w - levelPanelW) / 2f
-        val levelY = (barH - levelPanelH) / 2f
-        renderHighlightPanel(levelX, levelY, levelPanelW, levelPanelH)
-
-        // --- Restart button (bottom-right) ---
-        val restartW = 150f
-        val restartH = 50f
-        val restartX = w - margin - restartW
-        val restartY = (barH - restartH) / 2f
-        buttonBounds[HudButton.RESTART] = Rectangle(restartX, restartY, restartW, restartH)
 
         sr.end()
 
-        // Draw restart button texture
+        buttonBounds[HudButton.RESTART] = Rectangle(restartX, barBottom, restartHitW, barH)
+
         batch.projectionMatrix = matrix
         batch.begin()
+
+        val u = ctx.uiScale.coerceIn(0.92f, 1.2f)
+
+        val worldPadLeft = wx + 22f * s
+        smallFont.color = NeonTheme.HUD_TEXT_MUTED
+        smallFont.data.setScale(u * 0.98f)
+        val worldTag = "WORLD"
+        layout.setText(smallFont, worldTag)
+        smallFont.draw(batch, worldTag, worldPadLeft, capY + capH * 0.66f)
+
+        labelFont.data.setScale(u * 1.08f)
+        labelFont.color = Color(NeonTheme.HUD_TEXT_PRIMARY.r, NeonTheme.HUD_TEXT_PRIMARY.g, NeonTheme.HUD_TEXT_PRIMARY.b, 0.92f)
+        val worldNum = info.worldNumber.toString()
+        layout.setText(labelFont, worldNum)
+        labelFont.draw(batch, worldNum, worldPadLeft, capY + capH * 0.38f)
+
+        titleFont.data.setScale(u * 1.28f)
+        val lvlNum = "%02d".format(info.levelNumber)
+        titleFont.color = NeonTheme.HUD_MISSION.cpy().lerp(NeonTheme.HUD_RIM_CYAN, 0.12f + 0.08f * breath)
+        layout.setText(titleFont, lvlNum)
+        titleFont.draw(batch, lvlNum, levelPodX + (levelPodW - layout.width) / 2f, capY + capH * 0.72f)
+
+        applyFontScales(ctx.uiScale)
+        smallFont.color = NeonTheme.HUD_TEXT_MUTED
+        smallFont.data.setScale(u * 0.96f)
+        val lvLbl = "LEVEL"
+        layout.setText(smallFont, lvLbl)
+        smallFont.draw(batch, lvLbl, levelPodX + (levelPodW - layout.width) / 2f, capY + capH * 0.38f)
+
         restartTexture?.let { tex ->
-            batch.draw(tex, restartX, restartY, restartW, restartH)
+            val ih = restartVisH * 0.52f
+            val iw = min(ih * (tex.width.toFloat() / tex.height.toFloat()), restartVisW * 0.62f)
+            val ix = restartVisX + (restartVisW - iw) / 2f
+            val iy = restartVisY + (restartVisH - ih) / 2f
+            batch.setColor(1f, 1f, 1f, 0.72f)
+            batch.draw(tex, ix, iy, iw, ih)
+            batch.setColor(1f, 1f, 1f, 1f)
         }
-        batch.end()
-
-        sr.projectionMatrix = matrix
-        sr.begin(ShapeRenderer.ShapeType.Filled)
-        sr.end()
-
-        // --- Text ---
-        batch.projectionMatrix = matrix
-        batch.begin()
-
-        // World label
-        smallFont.color = NeonTheme.UI_TEXT
-        val worldText = "WORLD ${info.worldNumber}"
-        layout.setText(smallFont, worldText)
-        smallFont.draw(batch, worldText, worldX + 38f, worldY + worldPanelH / 2f + layout.height / 2f)
-
-        // Level number
-        labelFont.color = NeonTheme.UI_TEXT
-        val levelText = "LEVEL ${info.levelNumber}"
-        layout.setText(labelFont, levelText)
-        labelFont.draw(batch, levelText, levelX + (levelPanelW - layout.width) / 2f,
-            levelY + levelPanelH / 2f + layout.height / 2f)
 
         batch.end()
     }
-
-    private fun renderSmallPanel(x: Float, y: Float, w: Float, h: Float, borderColor: Color) {
-        sr.color = Color(0.03f, 0.04f, 0.1f, 0.9f)
-        sr.rect(x, y, w, h)
-        sr.color = borderColor
-        sr.rect(x, y, w, 1.2f)
-        sr.rect(x, y + h - 1.2f, w, 1.2f)
-        sr.rect(x, y, 1.2f, h)
-        sr.rect(x + w - 1.2f, y, 1.2f, h)
-    }
-
-    private fun renderHighlightPanel(x: Float, y: Float, w: Float, h: Float) {
-        // Outer glow
-        sr.color = Color(0f, 0.5f, 0.8f, 0.15f)
-        sr.rect(x - 3f, y - 3f, w + 6f, h + 6f)
-
-        // Background
-        sr.color = Color(0.03f, 0.06f, 0.14f, 0.95f)
-        sr.rect(x, y, w, h)
-
-        // Neon border (brighter)
-        sr.color = Color(0f, 0.6f, 0.9f, 0.7f)
-        sr.rect(x, y, w, 2f)
-        sr.rect(x, y + h - 2f, w, 2f)
-        sr.rect(x, y, 2f, h)
-        sr.rect(x + w - 2f, y, 2f, h)
-
-        // Corner accents
-        val cornerSize = 6f
-        sr.color = NeonTheme.BALL_CORE
-        sr.rect(x, y, cornerSize, 2.5f)
-        sr.rect(x, y, 2.5f, cornerSize)
-        sr.rect(x + w - cornerSize, y, cornerSize, 2.5f)
-        sr.rect(x + w - 2.5f, y, 2.5f, cornerSize)
-        sr.rect(x, y + h - 2.5f, cornerSize, 2.5f)
-        sr.rect(x, y + h - cornerSize, 2.5f, cornerSize)
-        sr.rect(x + w - cornerSize, y + h - 2.5f, cornerSize, 2.5f)
-        sr.rect(x + w - 2.5f, y + h - cornerSize, 2.5f, cornerSize)
-    }
-
-    // ─── OVERLAYS ────────────────────────────────────────────────────────────────
 
     private fun renderDimmedBackground(matrix: Matrix4, w: Float, h: Float) {
         sr.projectionMatrix = matrix
@@ -404,115 +616,201 @@ class HudRenderer {
         sr.end()
     }
 
-    private fun renderPausedOverlay(matrix: Matrix4, w: Float, h: Float) {
+    private fun overlayButtonSize(ctx: HudLayoutContext): Pair<Float, Float> {
+        val s = ctx.uiScale
+        val btnW = (268f * s).coerceIn(ctx.minTouchPx * 3f, 320f * s)
+        val btnH = max(52f * s, ctx.minTouchPx)
+        return btnW to btnH
+    }
+
+    private fun renderPausedOverlay(matrix: Matrix4, ctx: HudLayoutContext) {
+        val w = ctx.screenWidth
+        val h = ctx.screenHeight
         renderDimmedBackground(matrix, w, h)
 
-        val btnW = 300f
-        val btnH = 72f
-        val cx = (w - btnW) / 2f
+        val (btnW, btnH) = overlayButtonSize(ctx)
+        val cx = max(12f * ctx.uiScale, (w - btnW) / 2f - 36f * ctx.uiScale)
+        val gap = 18f * ctx.uiScale
 
-        val resumeY = h / 2f + 30f
-        val backY = h / 2f - 65f
+        val resumeY = h / 2f + gap
+        val backY = h / 2f - btnH - gap * 0.35f
 
         drawOverlayButton(matrix, cx, resumeY, btnW, btnH, "RESUME", HudButton.RESUME,
-            NeonTheme.UI_BUTTON_PRIMARY, NeonTheme.UI_BUTTON_ACCENT)
+            NeonTheme.UI_BUTTON_PRIMARY, NeonTheme.UI_BUTTON_ACCENT, ctx)
         drawOverlayButton(matrix, cx, backY, btnW, btnH, "BACK TO MENU", HudButton.BACK_TO_MENU,
-            NeonTheme.UI_BUTTON_MUTED, Color(0.3f, 0.3f, 0.5f, 1f))
+            NeonTheme.UI_BUTTON_MUTED, Color(0.3f, 0.3f, 0.5f, 1f), ctx)
 
         batch.projectionMatrix = matrix
         batch.begin()
+        val ou = ctx.uiScale.coerceIn(0.92f, 1.2f)
+        bigTitleFont.data.setScale(ou * 1.22f)
         bigTitleFont.color = NeonTheme.UI_TITLE
         layout.setText(bigTitleFont, "PAUSED")
-        bigTitleFont.draw(batch, "PAUSED", (w - layout.width) / 2f, h / 2f + 180f)
+        bigTitleFont.draw(batch, "PAUSED", (w - layout.width) / 2f, h / 2f + btnH + gap * 3f)
         batch.end()
     }
 
-    private fun renderGameOverOverlay(matrix: Matrix4, w: Float, h: Float) {
+    private fun renderGameOverOverlay(matrix: Matrix4, ctx: HudLayoutContext) {
+        val w = ctx.screenWidth
+        val h = ctx.screenHeight
         renderDimmedBackground(matrix, w, h)
 
-        val btnW = 300f
-        val btnH = 72f
+        val (btnW, btnH) = overlayButtonSize(ctx)
         val cx = (w - btnW) / 2f
+        val gap = 16f * ctx.uiScale
 
-        val retryY = h / 2f + 10f
-        val backY = h / 2f - 85f
+        val retryY = h / 2f + gap * 0.25f
+        val backY = h / 2f - btnH - gap * 1.1f
 
         drawOverlayButton(matrix, cx, retryY, btnW, btnH, "RETRY", HudButton.RETRY,
-            NeonTheme.UI_BUTTON_DANGER, Color(0.7f, 0.1f, 0.2f, 1f))
+            NeonTheme.UI_BUTTON_DANGER, Color(0.7f, 0.1f, 0.2f, 1f), ctx)
         drawOverlayButton(matrix, cx, backY, btnW, btnH, "BACK TO MENU", HudButton.BACK_TO_MENU,
-            NeonTheme.UI_BUTTON_MUTED, Color(0.3f, 0.3f, 0.5f, 1f))
+            NeonTheme.UI_BUTTON_MUTED, Color(0.3f, 0.3f, 0.5f, 1f), ctx)
 
         batch.projectionMatrix = matrix
         batch.begin()
+        val ou = ctx.uiScale.coerceIn(0.92f, 1.2f)
+        bigTitleFont.data.setScale(ou * 1.22f)
         bigTitleFont.color = Color(1f, 0.15f, 0.3f, 1f)
         layout.setText(bigTitleFont, "GAME OVER")
-        bigTitleFont.draw(batch, "GAME OVER", (w - layout.width) / 2f, h / 2f + 160f)
+        bigTitleFont.draw(batch, "GAME OVER", (w - layout.width) / 2f, h / 2f + btnH + gap * 2.6f)
         batch.end()
     }
 
-    private fun renderLevelCompleteOverlay(matrix: Matrix4, session: GameSession, w: Float, h: Float) {
+    private fun renderLevelCompleteOverlay(matrix: Matrix4, session: GameSession, ctx: HudLayoutContext) {
+        val w = ctx.screenWidth
+        val h = ctx.screenHeight
         renderDimmedBackground(matrix, w, h)
 
-        val btnW = 300f
-        val btnH = 72f
+        val (btnW, btnH) = overlayButtonSize(ctx)
         val cx = (w - btnW) / 2f
+        val gap = 16f * ctx.uiScale
 
-        val nextY = h / 2f - 40f
-        val backY = h / 2f - 135f
+        val nextY = h / 2f - gap * 0.6f
+        val backY = h / 2f - btnH - gap * 1.55f
 
         drawOverlayButton(matrix, cx, nextY, btnW, btnH, "NEXT LEVEL", HudButton.NEXT_LEVEL,
-            NeonTheme.UI_BUTTON_PRIMARY, NeonTheme.UI_BUTTON_ACCENT)
+            NeonTheme.UI_BUTTON_PRIMARY, NeonTheme.UI_BUTTON_ACCENT, ctx)
         drawOverlayButton(matrix, cx, backY, btnW, btnH, "BACK TO MENU", HudButton.BACK_TO_MENU,
-            NeonTheme.UI_BUTTON_MUTED, Color(0.3f, 0.3f, 0.5f, 1f))
+            NeonTheme.UI_BUTTON_MUTED, Color(0.3f, 0.3f, 0.5f, 1f), ctx)
 
         batch.projectionMatrix = matrix
         batch.begin()
+        val ou = ctx.uiScale.coerceIn(0.92f, 1.2f)
+        bigTitleFont.data.setScale(ou * 1.22f)
 
         bigTitleFont.color = NeonTheme.GOAL_CORE
         layout.setText(bigTitleFont, "LEVEL COMPLETE!")
-        bigTitleFont.draw(batch, "LEVEL COMPLETE!", (w - layout.width) / 2f, h / 2f + 180f)
+        bigTitleFont.draw(batch, "LEVEL COMPLETE!", (w - layout.width) / 2f, h / 2f + btnH + gap * 3.2f)
 
+        labelFont.data.setScale(ou * 1.14f)
         labelFont.color = NeonTheme.UI_TEXT
-        val timeText = "Time: ${"%.2f".format(session.timerSec)}s"
+        val timeText = "TIME  ${"%.2f".format(session.timerSec)}S"
         layout.setText(labelFont, timeText)
-        labelFont.draw(batch, timeText, (w - layout.width) / 2f, h / 2f + 90f)
+        labelFont.draw(batch, timeText, (w - layout.width) / 2f, h / 2f + gap * 2.2f)
 
-        val swipeText = "Swipes: ${session.swipeCount}"
+        val swipeText = "SWIPES  ${session.swipeCount}"
         layout.setText(labelFont, swipeText)
-        labelFont.draw(batch, swipeText, (w - layout.width) / 2f, h / 2f + 45f)
+        labelFont.draw(batch, swipeText, (w - layout.width) / 2f, h / 2f + gap * 1.35f)
 
         batch.end()
     }
 
     private fun drawOverlayButton(
         matrix: Matrix4, x: Float, y: Float, w: Float, h: Float,
-        label: String, button: HudButton, fill: Color, edge: Color
+        label: String, button: HudButton, fill: Color, edge: Color,
+        ctx: HudLayoutContext
     ) {
         buttonBounds[button] = Rectangle(x, y, w, h)
 
         sr.projectionMatrix = matrix
         sr.begin(ShapeRenderer.ShapeType.Filled)
 
-        // Glow
-        sr.color = Color(edge.r, edge.g, edge.b, 0.15f)
-        sr.rect(x - 4f, y - 4f, w + 8f, h + 8f)
+        sr.color = Color(edge.r, edge.g, edge.b, 0.12f)
+        sr.rect(x - 3f, y - 3f, w + 6f, h + 6f)
 
-        // Edge
         sr.color = edge
         sr.rect(x, y, w, h)
 
-        // Fill
         sr.color = fill
-        sr.rect(x + 3f, y + 3f, w - 6f, h - 6f)
+        sr.rect(x + 2.5f, y + 2.5f, w - 5f, h - 5f)
 
         sr.end()
 
         batch.projectionMatrix = matrix
         batch.begin()
+        val u = ctx.uiScale.coerceIn(0.92f, 1.2f)
+        btnFont.data.setScale(u * 1.14f)
         btnFont.color = NeonTheme.UI_TEXT
         layout.setText(btnFont, label)
         btnFont.draw(batch, label, x + (w - layout.width) / 2f, y + h / 2f + layout.height / 2f)
         batch.end()
+    }
+
+    /**
+     * Top HUD bar is often shipped as JPEG or opaque PNG: "empty" regions are black with no alpha.
+     * Real RGBA PNGs with transparency are loaded as-is. Otherwise we copy to RGBA8888 and key out
+     * near-black pixels so the fullscreen gameplay background shows through.
+     */
+    private fun loadTopHudBackgroundTexture(): Texture? = runCatching {
+        val file = Gdx.files.internal("textures/top_hud_bg.png")
+        if (!file.exists()) return null
+        val src = Pixmap(file)
+        if (src.format == Pixmap.Format.RGBA8888 && pixmapHasMeaningfulAlpha(src)) {
+            Texture(src).apply {
+                setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
+            }.also { src.dispose() }
+        } else {
+            val w = src.width
+            val h = src.height
+            val rgba = Pixmap(w, h, Pixmap.Format.RGBA8888)
+            rgba.setBlending(Pixmap.Blending.SourceOver)
+            rgba.drawPixmap(src, 0, 0)
+            src.dispose()
+            applyBlackKeyToHudBackground(rgba)
+            Texture(rgba).apply {
+                setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
+            }.also { rgba.dispose() }
+        }
+    }.getOrNull()
+
+    private fun pixmapHasMeaningfulAlpha(px: Pixmap): Boolean {
+        val w = px.width
+        val h = px.height
+        val stepX = max(1, w / 48)
+        val stepY = max(1, h / 12)
+        val tmp = Color()
+        var y = 0
+        while (y < h) {
+            var x = 0
+            while (x < w) {
+                Color.rgba8888ToColor(tmp, px.getPixel(x, y))
+                if (tmp.a < 0.97f) return true
+                x += stepX
+            }
+            y += stepY
+        }
+        return false
+    }
+
+    private fun applyBlackKeyToHudBackground(px: Pixmap) {
+        px.setBlending(Pixmap.Blending.None)
+        val tmp = Color()
+        val w = px.width
+        val h = px.height
+        val thr = TOP_HUD_BG_BLACK_KEY_THRESHOLD
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                Color.rgba8888ToColor(tmp, px.getPixel(x, y))
+                val r = (tmp.r * 255f).toInt()
+                val gi = (tmp.g * 255f).toInt()
+                val b = (tmp.b * 255f).toInt()
+                if (r <= thr && gi <= thr && b <= thr) {
+                    px.setColor(0f, 0f, 0f, 0f)
+                    px.drawPixel(x, y)
+                }
+            }
+        }
     }
 
     fun dispose() {
@@ -524,5 +822,18 @@ class HudRenderer {
         bigTitleFont.dispose()
         btnFont.dispose()
         restartTexture?.dispose()
+        topHudBgTexture?.dispose()
+        pauseButtonTexture?.dispose()
+    }
+
+    companion object {
+        private const val TAG = "HudRenderer"
+        private const val ORBITRON_VARIABLE = "fonts/Orbitron-VariableFont_wght.ttf"
+        /**
+         * Channels ≤ this (0–255) become fully transparent after RGBA conversion.
+         * Too high eats into dark metal; too low leaves black fringes on JPEG exports.
+         */
+        private const val TOP_HUD_BG_BLACK_KEY_THRESHOLD = 9
+        private val ORBITRON_EXTRA_CHARS = "·•…\u25CF\u25CB\u25C6\u25C7█"
     }
 }

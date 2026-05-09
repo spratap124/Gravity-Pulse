@@ -9,8 +9,8 @@ object NeonTheme {
     val BG_GRADIENT_BOTTOM = Color(0.02f, 0.04f, 0.08f, 1f)
 
     // Grid
-    val GRID_PRIMARY = Color(0.08f, 0.15f, 0.3f, 0.35f)
-    val GRID_ACCENT = Color(0.1f, 0.4f, 0.8f, 0.12f)
+    val GRID_PRIMARY = Color(0.08f, 0.15f, 0.3f, 0.09f)
+    val GRID_ACCENT = Color(0.1f, 0.4f, 0.8f, 0.04f)
 
     // Ball (cyan neon)
     val BALL_CORE = Color(0.1f, 0.9f, 1f, 1f)
@@ -79,7 +79,20 @@ object NeonTheme {
     val MOVING_PLATFORM_EDGE = Color(0f, 0.8f, 0.7f, 0.9f)
     val MOVING_PLATFORM_GLOW = Color(0f, 0.7f, 0.6f, 0.25f)
 
-    // UI / HUD
+    // UI / HUD — premium cyberpunk palette (cyan primary, purple secondary, warm warning)
+    val HUD_PANEL_BASE = Color(0.035f, 0.04f, 0.1f, 0.94f)
+    val HUD_PANEL_RISE = Color(0.06f, 0.05f, 0.14f, 0.35f)
+    val HUD_RIM_CYAN = Color(0.15f, 0.78f, 0.92f, 1f)
+    val HUD_RIM_PURPLE = Color(0.58f, 0.32f, 0.95f, 1f)
+    val HUD_GLOW_CYAN_SOFT = Color(0.1f, 0.75f, 0.95f, 0.22f)
+    val HUD_GLOW_PURPLE_SOFT = Color(0.45f, 0.2f, 0.85f, 0.18f)
+    val HUD_TEXT_PRIMARY = Color(0.88f, 0.95f, 1f, 1f)
+    val HUD_TEXT_MUTED = Color(0.42f, 0.5f, 0.62f, 0.95f)
+    val HUD_ACCENT_STAT = Color(0.25f, 0.92f, 1f, 1f)
+    val HUD_MISSION = Color(0.82f, 0.78f, 1f, 1f)
+    val HUD_WARNING = Color(1f, 0.48f, 0.12f, 1f)
+    val HUD_CRITICAL = Color(1f, 0.22f, 0.18f, 1f)
+
     val UI_TITLE = Color(0f, 0.9f, 1f, 1f)
     val UI_TEXT = Color(0.8f, 0.9f, 1f, 1f)
     val UI_BUTTON_PRIMARY = Color(0.05f, 0.35f, 0.5f, 1f)

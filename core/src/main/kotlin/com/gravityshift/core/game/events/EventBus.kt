@@ -1,5 +1,7 @@
 package com.gravityshift.core.game.events
 
+import com.badlogic.gdx.Gdx
+
 class EventBus {
     @PublishedApi
     internal val listeners = mutableMapOf<Class<out GameEvent>, MutableList<(GameEvent) -> Unit>>()
@@ -19,7 +21,13 @@ class EventBus {
         val snapshot = pendingEvents.toList()
         pendingEvents.clear()
         for (event in snapshot) {
-            listeners[event::class.java]?.forEach { it(event) }
+            listeners[event::class.java]?.forEach { handler ->
+                try {
+                    handler(event)
+                } catch (t: Throwable) {
+                    Gdx.app.error("EventBus", "Handler failed for ${event::class.simpleName}", t)
+                }
+            }
         }
     }
 

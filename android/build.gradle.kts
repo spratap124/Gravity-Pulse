@@ -87,4 +87,9 @@ dependencies {
     natives("com.badlogicgames.gdx:gdx-box2d-platform:1.14.0:natives-arm64-v8a")
     natives("com.badlogicgames.gdx:gdx-box2d-platform:1.14.0:natives-x86")
     natives("com.badlogicgames.gdx:gdx-box2d-platform:1.14.0:natives-x86_64")
+    implementation("com.badlogicgames.gdx:gdx-freetype:1.14.0")
+    natives("com.badlogicgames.gdx:gdx-freetype-platform:1.14.0:natives-armeabi-v7a")
+    natives("com.badlogicgames.gdx:gdx-freetype-platform:1.14.0:natives-arm64-v8a")
+    natives("com.badlogicgames.gdx:gdx-freetype-platform:1.14.0:natives-x86")
+    natives("com.badlogicgames.gdx:gdx-freetype-platform:1.14.0:natives-x86_64")
 }

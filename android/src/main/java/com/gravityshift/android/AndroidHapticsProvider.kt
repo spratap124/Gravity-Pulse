@@ -5,6 +5,7 @@ import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.util.Log
 import com.gravityshift.core.game.haptics.HapticsProvider
 
 class AndroidHapticsProvider(context: Context) : HapticsProvider {
@@ -34,11 +35,24 @@ class AndroidHapticsProvider(context: Context) : HapticsProvider {
 
     private fun vibrate(timings: LongArray, amplitudes: IntArray) {
         if (!vibrator.hasVibrator()) return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            vibrator.vibrate(VibrationEffect.createWaveform(timings, amplitudes, -1))
-        } else {
-            @Suppress("DEPRECATION")
-            vibrator.vibrate(timings, -1)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val effect = if (vibrator.hasAmplitudeControl()) {
+                    VibrationEffect.createWaveform(timings, amplitudes, -1)
+                } else {
+                    VibrationEffect.createWaveform(timings, -1)
+                }
+                vibrator.vibrate(effect)
+            } else {
+                @Suppress("DEPRECATION")
+                vibrator.vibrate(timings, -1)
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "Vibration failed", t)
         }
+    }
+
+    private companion object {
+        private const val TAG = "AndroidHaptics"
     }
 }

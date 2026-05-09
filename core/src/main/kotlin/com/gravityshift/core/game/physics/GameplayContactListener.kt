@@ -1,5 +1,6 @@
 package com.gravityshift.core.game.physics
 
+import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.physics.box2d.Contact
 import com.badlogic.gdx.physics.box2d.ContactImpulse
 import com.badlogic.gdx.physics.box2d.ContactListener
@@ -12,20 +13,24 @@ class GameplayContactListener(
 ) : ContactListener {
 
     override fun beginContact(contact: Contact) {
-        val tagA = contact.fixtureA.body.userData as? BodyTag ?: return
-        val tagB = contact.fixtureB.body.userData as? BodyTag ?: return
-        val (_, other) = orderBallFirst(tagA, tagB) ?: return
+        try {
+            val tagA = contact.fixtureA.body.userData as? BodyTag ?: return
+            val tagB = contact.fixtureB.body.userData as? BodyTag ?: return
+            val (_, other) = orderBallFirst(tagA, tagB) ?: return
 
-        when (other) {
-            is BodyTag.Hazard -> eventBus.post(GameEvent.BallDeath)
-            is BodyTag.Goal -> eventBus.post(GameEvent.LevelCompleted(0f, 0))
-            is BodyTag.GravityChanger -> eventBus.post(GameEvent.GravityChangerHit(other.direction))
-            is BodyTag.BouncePad -> {
-                val padBody = if (tagA is BodyTag.Ball) contact.fixtureB.body else contact.fixtureA.body
-                eventBus.post(GameEvent.BouncePadHit(padBody))
+            when (other) {
+                is BodyTag.Hazard -> eventBus.post(GameEvent.BallDeath)
+                is BodyTag.Goal -> eventBus.post(GameEvent.LevelCompleted(0f, 0))
+                is BodyTag.GravityChanger -> eventBus.post(GameEvent.GravityChangerHit(other.direction))
+                is BodyTag.BouncePad -> {
+                    val padBody = if (tagA is BodyTag.Ball) contact.fixtureB.body else contact.fixtureA.body
+                    eventBus.post(GameEvent.BouncePadHit(padBody))
+                }
+                is BodyTag.Portal -> eventBus.post(GameEvent.PortalEntered(other.pairId))
+                else -> {}
             }
-            is BodyTag.Portal -> eventBus.post(GameEvent.PortalEntered(other.pairId))
-            else -> {}
+        } catch (t: Throwable) {
+            Gdx.app.error("GameplayContact", "beginContact failed", t)
         }
     }
 

@@ -16,4 +16,5 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach 
 dependencies {
     implementation("com.badlogicgames.gdx:gdx:1.14.0")
     implementation("com.badlogicgames.gdx:gdx-box2d:1.14.0")
+    implementation("com.badlogicgames.gdx:gdx-freetype:1.14.0")
 }
