@@ -244,73 +244,35 @@ class HudRenderer {
         }
     }
 
-    /** Width-aware top HUD layout so phones vs phablets keep proportions (no overlap). */
-    private data class TopHudResponsive(
-        val colLFrac: Float,
-        val colRFrac: Float,
-        val titleMult: Float,
-        val timerMult: Float,
-        val swipeValMult: Float,
-        val swipeLblMult: Float,
-        val swipeOffsetDp: Float,
-        val gravIconShiftDp: Float,
-        val pauseNudgeDp: Float,
-        val pauseSizeMult: Float,
-        val gapTimerPauseDp: Float,
-        val dotsGapDp: Float,
-        val innerPadLMult: Float
-    )
+    /**
+     * Logical regions for the top HUD: left 24% · center 40% · right 24% with equal gutters
+     * spanning the inner width (after horizontal padding). All positions derive from these bounds.
+     */
+    private data class TopHudZones(
+        val leftX: Float,
+        val leftW: Float,
+        val centerX: Float,
+        val centerW: Float,
+        val rightX: Float,
+        val rightW: Float
+    ) {
+        companion object {
+            private const val LEFT_FRAC = 0.24f
+            private const val CENTER_FRAC = 0.40f
+            private const val RIGHT_FRAC = 0.24f
 
-    private fun topHudResponsiveMetrics(ctx: HudLayoutContext): TopHudResponsive {
-        val d = Gdx.graphics.density.coerceAtLeast(0.75f)
-        val barDp = ctx.topBarContentW / d
-        val narrow = min(ctx.smallestWidthDp, barDp)
-        return when {
-            barDp < 340f || narrow < 352f -> TopHudResponsive(
-                colLFrac = 0.215f,
-                colRFrac = 0.265f,
-                titleMult = 1.05f,
-                timerMult = 1.22f,
-                swipeValMult = 1.12f,
-                swipeLblMult = 0.98f,
-                swipeOffsetDp = 46f,
-                gravIconShiftDp = 32f,
-                pauseNudgeDp = 22f,
-                pauseSizeMult = 0.82f,
-                gapTimerPauseDp = 9f,
-                dotsGapDp = 8f,
-                innerPadLMult = 0.88f
-            )
-            barDp < 410f -> TopHudResponsive(
-                colLFrac = 0.232f,
-                colRFrac = 0.285f,
-                titleMult = 1.28f,
-                timerMult = 1.40f,
-                swipeValMult = 1.28f,
-                swipeLblMult = 1.08f,
-                swipeOffsetDp = 54f,
-                gravIconShiftDp = 37f,
-                pauseNudgeDp = 25f,
-                pauseSizeMult = 0.92f,
-                gapTimerPauseDp = 11f,
-                dotsGapDp = 9f,
-                innerPadLMult = 0.94f
-            )
-            else -> TopHudResponsive(
-                colLFrac = 0.245f,
-                colRFrac = 0.30f,
-                titleMult = 1.50f,
-                timerMult = 1.58f,
-                swipeValMult = 1.44f,
-                swipeLblMult = 1.18f,
-                swipeOffsetDp = 60f,
-                gravIconShiftDp = 42f,
-                pauseNudgeDp = 28f,
-                pauseSizeMult = 1f,
-                gapTimerPauseDp = 12f,
-                dotsGapDp = 10f,
-                innerPadLMult = 1f
-            )
+            fun fromBar(hudX: Float, hudW: Float, barH: Float): TopHudZones {
+                val padH = barH * 0.06f
+                val innerW = (hudW - 2f * padH).coerceAtLeast(40f)
+                val g = (1f - LEFT_FRAC - CENTER_FRAC - RIGHT_FRAC) * 0.5f * innerW
+                val lw = LEFT_FRAC * innerW
+                val cw = CENTER_FRAC * innerW
+                val rw = RIGHT_FRAC * innerW
+                val lx = hudX + padH
+                val cx = lx + lw + g
+                val rx = cx + cw + g
+                return TopHudZones(lx, lw, cx, cw, rx, rw)
+            }
         }
     }
 
@@ -318,88 +280,79 @@ class HudRenderer {
 
     private fun renderTopBar(matrix: Matrix4, session: GameSession, info: HudLevelInfo, ctx: HudLayoutContext) {
         val s = ctx.uiScale
-        val rm = topHudResponsiveMetrics(ctx)
+        val d = Gdx.graphics.density.coerceAtLeast(0.75f)
         val barH = ctx.topBarHeightPx
         val topBarBottom = ctx.topHudRectBottomY
-        val moduleX = ctx.topBarContentX
-        val moduleW = ctx.topBarContentW
+        val hudX = ctx.topBarContentX
+        val hudW = ctx.topBarContentW
+        val z = TopHudZones.fromBar(hudX, hudW, barH)
         val breath = pulse01(hudAnimTime, 0.33f)
-
         val u = ctx.uiScale.coerceIn(0.92f, 1.2f)
-        val titleStr = info.levelName.uppercase()
-        val titleCx = moduleX + moduleW * 0.5f
         val barMidY = topBarBottom + barH * 0.5f
 
-        val colL = moduleW * rm.colLFrac
-        val colR = moduleW * rm.colRFrac
-        val colC = moduleW - colL - colR
-        val cxMid = moduleX + colL + colC / 2f
-        val useArtBanner = topHudBgTexture != null
+        val titleStr = info.levelName.uppercase()
+        val titleCx = z.centerX + z.centerW * 0.5f
 
-        val titleBandW = (colC - 20f * s).coerceAtLeast(72f * s)
-        val titleBandX = cxMid - titleBandW / 2f
+        val padLZ = barH * 0.06f
+        val iconLo = 24f * d
+        val iconHi = min(barH * 0.42f, z.leftW * 0.72f)
+        val iconDiameter = (barH * 0.34f).coerceIn(min(iconLo, iconHi), max(iconLo, iconHi))
+        val gravR = iconDiameter * 0.5f
+        val gravCx = z.leftX + padLZ + gravR
+        val gravCy = barMidY
+        val gravTexRadius = (iconDiameter / 4.05f).coerceAtLeast(1f)
 
-        var titleScale = u * rm.titleMult
+        val pausePlay = session.state == GameState.PLAYING
+        val padSide = barH * 0.06f
+        val pauseSize = if (pausePlay) {
+            val pauseLo = max(36f * d, ctx.minTouchPx * 0.72f)
+            val pauseHi = min(barH * 0.5f, z.rightW * 0.85f)
+            (barH * 0.42f).coerceIn(min(pauseLo, pauseHi), max(pauseLo, pauseHi))
+        } else 0f
+        val timerPauseGap = barH * 0.065f
+        var pauseX = 0f
+        var pauseY = 0f
+        if (pausePlay) {
+            pauseX = z.rightX + z.rightW - padSide - pauseSize
+            pauseY = barMidY - pauseSize * 0.5f
+            val padTouch = max(4f * s, (ctx.minTouchPx - pauseSize) / 2f)
+            buttonBounds[HudButton.PAUSE] = Rectangle(
+                pauseX - padTouch, pauseY - padTouch,
+                pauseSize + padTouch * 2f, pauseSize + padTouch * 2f
+            )
+        }
+
+        val timerAreaLeft = z.rightX + padSide
+        val timerAreaRight = if (pausePlay) pauseX - timerPauseGap else z.rightX + z.rightW - padSide
+        val timerCx = (timerAreaLeft + timerAreaRight) * 0.5f
+        val timerMidY = barMidY
+
+        val titleBandW = z.centerW * 0.88f
+        val titleBandX = z.centerX + (z.centerW - titleBandW) * 0.5f
+        val titleBandH = min(barH - barH * 0.12f, barH * 0.78f)
+        val titleBandY = topBarBottom + barH - titleBandH - barH * 0.06f
+
+        // Text scale from bar height (px); bar already reflects density — avoid extra /d damping.
+        val textK = 18f
+        var titleScale = (u * barH * 0.38f / textK).coerceIn(1.05f, 2.65f)
         titleFont.data.setScale(titleScale)
         layout.setText(titleFont, titleStr)
-        val maxTitleW = titleBandW * 0.92f
-        while (layout.width > maxTitleW && titleScale > u * 0.68f) {
-            titleScale -= 0.05f * u
+        val maxTitleW = z.centerW * 0.9f
+        while (layout.width > maxTitleW && titleScale > u * 0.82f) {
+            titleScale -= 0.04f * u
             titleFont.data.setScale(titleScale)
             layout.setText(titleFont, titleStr)
         }
         val titleBaseline = barMidY + layout.height * 0.38f
-        val dotsAboveY = titleBaseline + layout.height * 0.95f + rm.dotsGapDp * s
+        val dotsAboveY = titleBaseline + layout.height * 0.95f + barH * 0.1f
 
-        val innerPadL = 10f * s * rm.innerPadLMult
-        val gravR = min(min(26f * s, barH * 0.32f), 30f * s).coerceAtLeast(12f * s)
-        val gravCx = moduleX + innerPadL + gravR
-        val gravCy = barMidY
-        val gravIconCx = gravCx + rm.gravIconShiftDp * s
-
-        val pausePlay = session.state == GameState.PLAYING
-        val innerPad = 10f * s
-        val gapTimerPause = rm.gapTimerPauseDp * s
-        val pauseNudge = rm.pauseNudgeDp * s
-
-        var pauseDrawSize = 0f
-        var pauseX = 0f
-        var pauseY = 0f
-        var timerReservedW = 0f
-        var timerCx = 0f
-        var timerMidY = topBarBottom + barH / 2f
-
-        if (useArtBanner) {
-            if (pausePlay) {
-                pauseDrawSize = min(barH * 0.76f, 54f * s * rm.pauseSizeMult).coerceAtMost(barH - 8f * s)
-                    .coerceAtLeast(max(36f * s, ctx.minTouchPx * 0.68f))
-                pauseX = moduleX + moduleW - innerPad - pauseDrawSize - pauseNudge
-                val pauseYDown = 12f * s
-                pauseY = topBarBottom + (barH - pauseDrawSize) / 2f - pauseYDown
-                val rightColumnLeft = moduleX + moduleW - colR
-                timerReservedW = min(
-                    (if (rm.pauseSizeMult < 0.95f) 118f else 132f) * s,
-                    max(62f * s, pauseX - gapTimerPause - rightColumnLeft - 6f * s)
-                )
-                timerCx = pauseX - gapTimerPause - timerReservedW / 2f
-                val padTouch = max(4f * s, (ctx.minTouchPx - pauseDrawSize) / 2f)
-                buttonBounds[HudButton.PAUSE] = Rectangle(
-                    pauseX - padTouch, pauseY - padTouch,
-                    pauseDrawSize + padTouch * 2f, pauseDrawSize + padTouch * 2f
-                )
-            } else {
-                timerReservedW = min(140f * s, colR - 16f * s)
-                timerCx = moduleX + moduleW - colR * 0.52f
-            }
-        }
-        val titleBandH = min(barH - 10f * s, 46f * s)
-        val titleBandY = topBarBottom + barH - titleBandH - 5f * s
+        val useArtBanner = topHudBgTexture != null
 
         batch.projectionMatrix = matrix
         batch.begin()
         batch.setColor(1f, 1f, 1f, 1f)
         if (useArtBanner) {
-            topHudBgTexture?.let { batch.draw(it, moduleX, topBarBottom, moduleW, barH) }
+            topHudBgTexture?.let { tex -> batch.draw(tex, hudX, topBarBottom, hudW, barH) }
         }
         batch.end()
 
@@ -407,11 +360,12 @@ class HudRenderer {
         sr.begin(ShapeRenderer.ShapeType.Filled)
 
         if (!useArtBanner) {
-            renderCommandStripBase(moduleX, topBarBottom, moduleW, barH, s, accentTowardTop = false, breath = breath)
+            renderCommandStripBase(hudX, topBarBottom, hudW, barH, s, accentTowardTop = false, breath = breath)
             val divA = 0.045f + 0.02f * breath
             sr.color = Color(1f, 1f, 1f, divA)
-            sr.rect(moduleX + colL - 0.5f * s, topBarBottom + barH * 0.12f, max(1f, s * 0.75f), barH * 0.76f)
-            sr.rect(moduleX + colL + colC - 0.5f * s, topBarBottom + barH * 0.12f, max(1f, s * 0.75f), barH * 0.76f)
+            val divW = max(1f, s * 0.75f)
+            sr.rect(z.centerX - 0.5f * divW, topBarBottom + barH * 0.12f, divW, barH * 0.76f)
+            sr.rect(z.rightX - 0.5f * divW, topBarBottom + barH * 0.12f, divW, barH * 0.76f)
         }
 
         if (gravityDirectionIconTexture == null) {
@@ -420,32 +374,8 @@ class HudRenderer {
         }
 
         if (!useArtBanner) {
-            val pauseSize = if (pausePlay) {
-                max(40f * s, ctx.minTouchPx * 0.76f).coerceAtMost(47f * s * rm.pauseSizeMult)
-            } else 0f
-            val capH = (barH - 13f * s).coerceAtLeast(22f * s)
-            val capY = topBarBottom + (barH - capH) / 2f
-            val rightPad = 9f * s
-            val timerSlotW = (colR - 18f * s - if (pausePlay) pauseSize else 0f).coerceAtLeast(
-                (if (rm.pauseSizeMult < 0.95f) 64f else 76f) * s
-            )
-            val combinedW = timerSlotW + if (pausePlay) pauseSize else 0f
-            val capX = moduleX + moduleW - colR + rightPad + ((colR - rightPad * 2f - combinedW) / 2f).coerceAtLeast(0f)
-            timerCx = capX + timerSlotW / 2f
-            timerMidY = capY + capH / 2f
-
             if (pausePlay) {
-                val pX = capX + timerSlotW - pauseNudge
-                val pY = capY + (capH - pauseSize) / 2f
-                val padTouch = max(4f * s, (ctx.minTouchPx - pauseSize) / 2f)
-                buttonBounds[HudButton.PAUSE] = Rectangle(
-                    pX - padTouch, pY - padTouch,
-                    pauseSize + padTouch * 2f, pauseSize + padTouch * 2f
-                )
-                renderPauseIntegrated(pX, pY, pauseSize, s, breath)
-                pauseDrawSize = pauseSize
-                pauseX = pX
-                pauseY = pY
+                renderPauseIntegrated(pauseX, pauseY, pauseSize, s, breath)
             }
 
             sr.color = Color(0.07f, 0.06f, 0.14f, 0.52f)
@@ -458,30 +388,30 @@ class HudRenderer {
             )
             sr.rect(titleBandX, titleBandY + titleBandH - max(2f, 2f * s), titleBandW, max(2f, 2f * s))
 
-            val scanW = 22f * s
-            val scanTravel = titleBandW - scanW - 10f * s
-            val scanX = titleBandX + 5f * s + (floor((hudAnimTime * 38f) % max(1f, scanTravel + 1f)))
+            val scanW = barH * 0.42f
+            val scanTravel = titleBandW - scanW - barH * 0.12f
+            val scanX = titleBandX + barH * 0.06f + (floor((hudAnimTime * 38f) % max(1f, scanTravel + 1f)))
             sr.color = Color(
                 NeonTheme.HUD_RIM_CYAN.r,
                 NeonTheme.HUD_RIM_CYAN.g,
                 NeonTheme.HUD_RIM_CYAN.b,
                 0.18f + 0.12f * pulse01(hudAnimTime, 0.9f)
             )
-            sr.rect(scanX, titleBandY + 4f * s, scanW, max(1f, 1.15f * s))
+            sr.rect(scanX, titleBandY + barH * 0.08f, scanW, max(1f, barH * 0.022f))
         } else {
             if (pausePlay && pauseButtonTexture == null) {
-                renderPauseIntegrated(pauseX, pauseY, pauseDrawSize, s, breath)
+                renderPauseIntegrated(pauseX, pauseY, pauseSize, s, breath)
             }
         }
 
         if (!useArtBanner) {
-            val tcx = moduleX + moduleW * 0.5f
             val accentY = topBarBottom + barH * 0.13f
             val accA = 0.32f + 0.22f * breath
+            val accentHalfW = barH * 1.35f
             sr.color = Color(NeonTheme.HUD_RIM_CYAN.r, NeonTheme.HUD_RIM_CYAN.g, NeonTheme.HUD_RIM_CYAN.b, accA * 0.65f)
-            sr.rect(tcx - 44f * s, accentY, 88f * s, max(1.1f, 1.45f * s))
+            sr.rect(titleCx - accentHalfW, accentY, accentHalfW * 2f, max(1.1f, barH * 0.028f))
             sr.color = Color(NeonTheme.HUD_RIM_CYAN.r, NeonTheme.HUD_RIM_CYAN.g, NeonTheme.HUD_RIM_CYAN.b, 0.88f + 0.12f * pulse01(hudAnimTime, 1.2f))
-            sr.circle(tcx, accentY + max(0.75f, s * 0.85f), max(3f, 3.4f * s), 16)
+            sr.circle(titleCx, accentY + max(0.75f, barH * 0.017f), max(3f, barH * 0.065f), 16)
         }
 
         sr.end()
@@ -490,16 +420,16 @@ class HudRenderer {
         batch.begin()
         batch.setColor(1f, 1f, 1f, 1f)
         gravityDirectionIconTexture?.let { tex ->
-            renderGravityDirectionIcon(batch, session.gravityDirection, gravIconCx, gravCy, gravR, tex)
+            renderGravityDirectionIcon(batch, session.gravityDirection, gravCx, gravCy, gravTexRadius, tex)
         }
         if (pausePlay) {
             pauseButtonTexture?.let { tex ->
-                batch.draw(tex, pauseX, pauseY, pauseDrawSize, pauseDrawSize)
+                batch.draw(tex, pauseX, pauseY, pauseSize, pauseSize)
             }
         }
 
-        smallFont.data.setScale(u * 1.02f)
-        renderMissionDots(info.stars, titleCx, dotsAboveY, s)
+        smallFont.data.setScale((u * barH * 0.30f / textK).coerceIn(1.0f, 2.0f))
+        renderMissionDots(info.stars, titleCx, dotsAboveY, s, barH)
 
         titleFont.data.setScale(titleScale)
         titleFont.color = NeonTheme.HUD_TEXT_PRIMARY
@@ -514,24 +444,32 @@ class HudRenderer {
             warn < 10f -> NeonTheme.HUD_WARNING
             else -> NeonTheme.HUD_TEXT_PRIMARY
         }
-        labelFont.data.setScale(u * rm.timerMult)
+        val timerScale = (u * barH * 0.32f / textK).coerceIn(1.0f, 2.45f)
+        labelFont.data.setScale(timerScale)
         labelFont.color = timerCol
         layout.setText(labelFont, timerStr)
-        val tw = layout.width
-        labelFont.draw(batch, timerStr, timerCx - tw / 2f, timerMidY + layout.height / 2f)
+        labelFont.draw(batch, timerStr, timerCx - layout.width * 0.5f, timerMidY + layout.height * 0.5f)
 
-        val swipeTextX = gravCx + gravR + rm.swipeOffsetDp * s
-        val swipeNumY = gravCy - 8f * s
-        val swipeLblY = swipeNumY + 20f * s
-        labelFont.data.setScale(u * rm.swipeValMult)
-        labelFont.color = NeonTheme.HUD_TEXT_PRIMARY
+        val swipeColX = gravCx + gravR + barH * 0.065f
         val swipeValStr = "${session.swipeCount}"
-        layout.setText(labelFont, swipeValStr)
-        labelFont.draw(batch, swipeValStr, swipeTextX, swipeNumY)
-        labelFont.data.setScale(u * rm.swipeLblMult)
+        val swipeLblScale = (u * barH * 0.27f / textK).coerceIn(0.95f, 2.15f)
+        val swipeValScale = (u * barH * 0.30f / textK).coerceIn(1.0f, 2.25f)
+        labelFont.data.setScale(swipeValScale)
         labelFont.color = NeonTheme.HUD_TEXT_PRIMARY
+        layout.setText(labelFont, swipeValStr)
+        val hNum = layout.height
+        labelFont.data.setScale(swipeLblScale)
         layout.setText(labelFont, "SWIPES")
-        labelFont.draw(batch, "SWIPES", swipeTextX, swipeLblY)
+        val hLbl = layout.height
+        val swipeLineGap = barH * 0.028f
+        val numBaseline = barMidY - (hLbl + swipeLineGap + hNum) * 0.5f + hNum * 0.32f
+        val lblBaseline = numBaseline + hNum + swipeLineGap + hLbl * 0.3f
+
+        labelFont.data.setScale(swipeValScale)
+        labelFont.draw(batch, swipeValStr, swipeColX, numBaseline)
+        labelFont.data.setScale(swipeLblScale)
+        labelFont.color = NeonTheme.HUD_TEXT_PRIMARY
+        labelFont.draw(batch, "SWIPES", swipeColX, lblBaseline)
 
         applyFontScales(ctx.uiScale)
         smallFont.color = NeonTheme.HUD_TEXT_MUTED
@@ -621,8 +559,8 @@ class HudRenderer {
         sr.rect(cx + gap, cy - barH / 2f, barW, barH)
     }
 
-    private fun renderMissionDots(earned: Int, cx: Float, y: Float, s: Float) {
-        val spacing = 11f * s
+    private fun renderMissionDots(earned: Int, cx: Float, y: Float, s: Float, barH: Float) {
+        val spacing = max(12f * s, barH * 0.17f)
         for (i in 0 until 3) {
             val filled = i < earned
             val ph = pulse01(hudAnimTime + i * 0.37f, 0.65f)

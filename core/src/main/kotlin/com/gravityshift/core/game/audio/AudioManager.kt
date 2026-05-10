@@ -36,7 +36,11 @@ class AudioManager {
     }
 
     fun play(sfx: SfxType) {
-        sounds[sfx]?.play(sfxVolume)
+        try {
+            sounds[sfx]?.play(sfxVolume)
+        } catch (t: Throwable) {
+            Gdx.app.error("AudioManager", "play failed for $sfx", t)
+        }
     }
 
     fun startMusic() {

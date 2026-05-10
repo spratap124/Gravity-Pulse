@@ -65,6 +65,20 @@ class SwipeManager(
         return result
     }
 
+    /** Drop any in-progress gesture; call when the HUD consumes the touch so swipe state cannot desync. */
+    fun clearGestureTracking() {
+        downPointer = -1
+        pendingDirection = null
+    }
+
+    override fun touchCancelled(screenX: Int, screenY: Int, pointer: Int, button: Int): Boolean {
+        if (pointer == downPointer) {
+            downPointer = -1
+            pendingDirection = null
+        }
+        return false
+    }
+
     private fun resolveDirection(angle: Float): GravityDirection? {
         if (abs(angle) <= directionConeDegrees) return GravityDirection.RIGHT
         if (angle in (90f - directionConeDegrees)..(90f + directionConeDegrees)) return GravityDirection.DOWN
