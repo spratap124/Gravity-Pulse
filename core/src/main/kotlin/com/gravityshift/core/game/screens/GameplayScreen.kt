@@ -67,6 +67,7 @@ class GameplayScreen(
     private val buttonHandler = object : InputAdapter() {
         override fun touchDown(screenX: Int, screenY: Int, pointer: Int, button: Int): Boolean {
             val hit = hudRenderer.hitTest(screenX.toFloat(), screenY.toFloat()) ?: return false
+            swipeManager.clearGestureTracking()
 
             when (hit) {
                 HudButton.PAUSE -> {

@@ -5,9 +5,8 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Gameplay viewport + HUD anchored as one vertical module:
- * top breathing (10%) → top HUD → gap → arena → gap → bottom HUD → bottom breathing (5%).
- * HUD is aligned to arena width, not full screen width.
+ * Gameplay viewport + vertical stack: top HUD (full usable width), arena (module width),
+ * bottom HUD (module width). Side gutters and safe insets apply horizontally.
  */
 data class GameplayLayout(
     val viewportX: Int,
@@ -33,13 +32,18 @@ data class HudLayoutContext(
     val bottomBarHeightPx: Float,
     val uiScale: Float,
     val minTouchPx: Float,
-    /** GL x of module (matches arena). */
+    /** GL x / width of arena-aligned module (bottom bar, gameplay border). */
     val moduleContentX: Float,
     val moduleContentW: Float,
+    /** Top bar spans full usable width (inside horizontal safe area + gutters). */
+    val topBarContentX: Float,
+    val topBarContentW: Float,
     /** GL y of bottom edge of top HUD bar. */
     val topHudRectBottomY: Float,
     /** GL y of bottom edge of bottom HUD bar. */
-    val bottomHudRectBottomY: Float
+    val bottomHudRectBottomY: Float,
+    /** min(screenW, screenH) in dp; portrait phones ~360. */
+    val smallestWidthDp: Float
 )
 
 object GameLayout {
@@ -72,7 +76,7 @@ object GameLayout {
     const val MAX_GAMEPLAY_HEIGHT_DP = 960f
 
     /** Decorative top breathing; content stays below [sh - topReserve, …]. */
-    const val TOP_BREATHING_FRAC = 0.10f
+    const val TOP_BREATHING_FRAC = 0.05f
 
     /** Decorative bottom breathing; content stays above y = bottomReserve. */
     const val BOTTOM_BREATHING_FRAC = 0.05f
@@ -208,8 +212,11 @@ object GameLayout {
             minTouchPx = minTouch,
             moduleContentX = vpX,
             moduleContentW = vpW,
+            topBarContentX = marginLeft,
+            topBarContentW = usableW,
             topHudRectBottomY = topHudBottomY,
-            bottomHudRectBottomY = bottomHudBottomY
+            bottomHudRectBottomY = bottomHudBottomY,
+            smallestWidthDp = smallestWidthDp
         )
 
         val layout = GameplayLayout(

@@ -19,6 +19,9 @@ object GameplayCyberFrameDrawer {
     private const val CORNER_PX = 128
     private const val EDGE_PX = 90
 
+    /** Lifts bottom edge strip slightly so it visually meets corner art (screen px ≈ dp). */
+    private const val BOTTOM_EDGE_NUDGE_DP = 1.4f
+
     private val colorEdgeTint = Color(0.7f, 0.9f, 1f, 1f)
     private val colorCornerTint = Color(0.9f, 0.97f, 1f, 1f)
 
@@ -86,6 +89,9 @@ object GameplayCyberFrameDrawer {
         val innerH = (rectH - 2f * cor).coerceAtLeast(0f)
         if (innerW <= 1f || innerH <= 1f) return
 
+        val bottomStripY = rectY + (BOTTOM_EDGE_NUDGE_DP * density).coerceIn(0.9f, 3.5f)
+            .coerceAtMost(th * 0.22f)
+
         batch.projectionMatrix = screenMatrix
         batch.enableBlending()
         batch.begin()
@@ -94,7 +100,7 @@ object GameplayCyberFrameDrawer {
         batch.setColor(colorEdgeTint)
         // Spec: top and bottom bands both flipped vertically (neon on outer edge, detail inward).
         drawTiledHorizontal(batch, texture, tm, rectX + cor, rectY + rectH - th, innerW, th, flipVertical = true)
-        drawTiledHorizontal(batch, texture, bm, rectX + cor, rectY, innerW, th, flipVertical = true)
+        drawTiledHorizontal(batch, texture, bm, rectX + cor, bottomStripY, innerW, th, flipVertical = true)
         drawTiledVertical(batch, texture, lm, rectX, rectY + cor, th, innerH)
         drawTiledVertical(batch, texture, rm, rectX + rectW - th, rectY + cor, th, innerH)
 
