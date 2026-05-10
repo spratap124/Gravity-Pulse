@@ -12,7 +12,6 @@ import com.gravityshift.core.game.entities.BallEntity
 import com.gravityshift.core.game.entities.GameEntity
 import com.gravityshift.core.game.entities.WallEntity
 import kotlin.math.min
-import kotlin.math.sin
 
 class GameRenderer(private val camera: OrthographicCamera) {
 
@@ -23,6 +22,13 @@ class GameRenderer(private val camera: OrthographicCamera) {
     private val bgTexture: Texture? = runCatching {
         Texture(Gdx.files.internal("textures/bg_gameplay.png")).apply {
             setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
+        }
+    }.getOrNull()
+
+    /** Modular frame; edges repeat by UV in [GameplayCyberFrameDrawer]. */
+    private val gameplayFrameTexture: Texture? = runCatching {
+        Texture(Gdx.files.internal("textures/game_frame_tile_2.png")).apply {
+            setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest)
         }
     }.getOrNull()
 
@@ -56,45 +62,46 @@ class GameRenderer(private val camera: OrthographicCamera) {
         }
     }
 
-    /** Thin neon frame in screen pixels around the gameplay glViewport. */
+    /** Tiled cyberpunk frame in screen pixels around the gameplay glViewport. */
     fun renderGameplayBorderScreenSpace(rectX: Float, rectY: Float, rectW: Float, rectH: Float) {
         val sw = Gdx.graphics.width.toFloat()
         val sh = Gdx.graphics.height.toFloat()
-        val th = (1.45f * Gdx.graphics.density).coerceIn(1.4f, 3.2f)
-        val pulse = 0.72f + 0.28f * sin((elapsed * 1.5f).toDouble()).toFloat()
         screenMatrix.setToOrtho2D(0f, 0f, sw, sh)
 
         Gdx.gl.glEnable(GL20.GL_BLEND)
         Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA)
 
+        val tex = gameplayFrameTexture
+        if (tex != null) {
+            GameplayCyberFrameDrawer.render(
+                texture = tex,
+                batch = batch,
+                screenMatrix = screenMatrix,
+                rectX = rectX,
+                rectY = rectY,
+                rectW = rectW,
+                rectH = rectH,
+                density = Gdx.graphics.density
+            )
+        } else {
+            renderGameplayBorderFallback(rectX, rectY, rectW, rectH)
+        }
+    }
+
+    private fun renderGameplayBorderFallback(rectX: Float, rectY: Float, rectW: Float, rectH: Float) {
+        val th = (12f * Gdx.graphics.density).coerceIn(10f, 18f)
         shapeRenderer.projectionMatrix = screenMatrix
         shapeRenderer.begin(ShapeRenderer.ShapeType.Filled)
 
         val borderRgb = NeonTheme.ARENA_BORDER
-        val gWide = th + 2.1f
-        val haloWide = 0.05f * pulse
-        shapeRenderer.color = Color(borderRgb.r, borderRgb.g, borderRgb.b, haloWide)
-        shapeRenderer.rect(rectX - gWide, rectY - gWide, rectW + gWide * 2f, gWide)
-        shapeRenderer.rect(rectX - gWide, rectY + rectH, rectW + gWide * 2f, gWide)
-        shapeRenderer.rect(rectX - gWide, rectY, gWide, rectH)
-        shapeRenderer.rect(rectX + rectW, rectY, gWide, rectH)
-
-        val g = th + 0.55f
-        val glow = 0.048f * pulse
-        shapeRenderer.color = Color(borderRgb.r, borderRgb.g, borderRgb.b, glow)
-        shapeRenderer.rect(rectX - g, rectY - g, rectW + g * 2f, g)
-        shapeRenderer.rect(rectX - g, rectY + rectH, rectW + g * 2f, g)
-        shapeRenderer.rect(rectX - g, rectY, g, rectH)
-        shapeRenderer.rect(rectX + rectW, rectY, g, rectH)
-
-        shapeRenderer.color = Color(borderRgb.r, borderRgb.g, borderRgb.b, 0.58f * pulse)
+        shapeRenderer.color = Color(borderRgb.r, borderRgb.g, borderRgb.b, 0.88f)
         shapeRenderer.rect(rectX, rectY, rectW, th)
         shapeRenderer.rect(rectX, rectY + rectH - th, rectW, th)
         shapeRenderer.rect(rectX, rectY, th, rectH)
         shapeRenderer.rect(rectX + rectW - th, rectY, th, rectH)
 
-        val corner = (min(rectW, rectH) * 0.032f).coerceIn(8f, 20f)
-        shapeRenderer.color = Color(borderRgb.r, borderRgb.g, borderRgb.b, 0.62f)
+        val corner = (min(rectW, rectH) * 0.032f).coerceIn(10f, 24f)
+        shapeRenderer.color = Color(borderRgb.r, borderRgb.g, borderRgb.b, 0.92f)
         shapeRenderer.rect(rectX, rectY, corner, th * 1.45f)
         shapeRenderer.rect(rectX, rectY, th * 1.45f, corner)
         shapeRenderer.rect(rectX + rectW - corner, rectY, corner, th * 1.45f)
@@ -156,13 +163,6 @@ class GameRenderer(private val camera: OrthographicCamera) {
             }
             shapeRenderer.end()
 
-            // Arena frame: after level sprites so borders sit above platforms at the edges.
-            shapeRenderer.begin(ShapeRenderer.ShapeType.Filled)
-            for (entity in entities) {
-                if (entity is WallEntity) entity.renderShapes(shapeRenderer)
-            }
-            shapeRenderer.end()
-
             batch.begin()
             ball.renderSprites(batch)
             batch.end()
@@ -177,8 +177,10 @@ class GameRenderer(private val camera: OrthographicCamera) {
     }
 
     fun dispose() {
+        GameplayCyberFrameDrawer.invalidateRegionCache()
         shapeRenderer.dispose()
         batch.dispose()
         bgTexture?.dispose()
+        gameplayFrameTexture?.dispose()
     }
 }
