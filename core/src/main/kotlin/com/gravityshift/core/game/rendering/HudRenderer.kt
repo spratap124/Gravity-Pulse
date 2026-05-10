@@ -15,12 +15,10 @@ import com.badlogic.gdx.graphics.glutils.ShapeRenderer
 import com.badlogic.gdx.math.Matrix4
 import com.badlogic.gdx.math.Rectangle
 import com.gravityshift.core.game.config.SafeInsets
-import com.gravityshift.core.game.gravity.GravityDirection
 import com.gravityshift.core.game.layout.GameLayout
 import com.gravityshift.core.game.layout.HudLayoutContext
 import com.gravityshift.core.game.state.GameSession
 import com.gravityshift.core.game.state.GameState
-import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
@@ -70,9 +68,6 @@ class HudRenderer {
             setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
         }
     }.getOrNull()
-
-    /** Points +Y when rotation = 0; see [renderGravityDirectionIcon]. */
-    private val gravityDirectionIconTexture: Texture? = loadGravityDirectionIcon()
 
     private val buttonBounds = mutableMapOf<HudButton, Rectangle>()
     private var hudAnimTime = 0f
@@ -293,28 +288,22 @@ class HudRenderer {
         val titleStr = info.levelName.uppercase()
         val titleCx = z.centerX + z.centerW * 0.5f
 
-        val padLZ = barH * 0.06f
-        val iconLo = 24f * d
-        val iconHi = min(barH * 0.42f, z.leftW * 0.72f)
-        val iconDiameter = (barH * 0.34f).coerceIn(min(iconLo, iconHi), max(iconLo, iconHi))
-        val gravR = iconDiameter * 0.5f
-        val gravCx = z.leftX + padLZ + gravR
-        val gravCy = barMidY
-        val gravTexRadius = (iconDiameter / 4.05f).coerceAtLeast(1f)
-
         val pausePlay = session.state == GameState.PLAYING
         val padSide = barH * 0.06f
+        /** Pull pause + timer band left vs full right zone (fraction of full HUD width). */
+        val rightClusterShift = min(hudW * 0.052f, z.rightW * 0.32f)
         val pauseSize = if (pausePlay) {
             val pauseLo = max(36f * d, ctx.minTouchPx * 0.72f)
             val pauseHi = min(barH * 0.5f, z.rightW * 0.85f)
-            (barH * 0.42f).coerceIn(min(pauseLo, pauseHi), max(pauseLo, pauseHi))
+            val base = (barH * 0.42f).coerceIn(min(pauseLo, pauseHi), max(pauseLo, pauseHi))
+            base * 0.8f
         } else 0f
         val timerPauseGap = barH * 0.065f
         var pauseX = 0f
         var pauseY = 0f
         if (pausePlay) {
-            pauseX = z.rightX + z.rightW - padSide - pauseSize
-            pauseY = barMidY - pauseSize * 0.5f
+            pauseX = z.rightX + z.rightW - padSide - pauseSize - rightClusterShift + 4f
+            pauseY = barMidY - pauseSize * 0.5f - 7f
             val padTouch = max(4f * s, (ctx.minTouchPx - pauseSize) / 2f)
             buttonBounds[HudButton.PAUSE] = Rectangle(
                 pauseX - padTouch, pauseY - padTouch,
@@ -323,8 +312,13 @@ class HudRenderer {
         }
 
         val timerAreaLeft = z.rightX + padSide
-        val timerAreaRight = if (pausePlay) pauseX - timerPauseGap else z.rightX + z.rightW - padSide
-        val timerCx = (timerAreaLeft + timerAreaRight) * 0.5f
+        val timerAreaRight = if (pausePlay) {
+            pauseX - timerPauseGap
+        } else {
+            z.rightX + z.rightW - padSide - rightClusterShift
+        }
+        val timerBandW = max(4f, timerAreaRight - timerAreaLeft)
+        val timerCx = timerAreaLeft + timerBandW * 0.40f
         val timerMidY = barMidY
 
         val titleBandW = z.centerW * 0.88f
@@ -366,11 +360,6 @@ class HudRenderer {
             val divW = max(1f, s * 0.75f)
             sr.rect(z.centerX - 0.5f * divW, topBarBottom + barH * 0.12f, divW, barH * 0.76f)
             sr.rect(z.rightX - 0.5f * divW, topBarBottom + barH * 0.12f, divW, barH * 0.76f)
-        }
-
-        if (gravityDirectionIconTexture == null) {
-            renderGravityIndicatorDisc(gravCx, gravCy, gravR)
-            renderGravityIndicatorProceduralArrow(session.gravityDirection, gravCx, gravCy, gravR)
         }
 
         if (!useArtBanner) {
@@ -419,9 +408,6 @@ class HudRenderer {
         batch.projectionMatrix = matrix
         batch.begin()
         batch.setColor(1f, 1f, 1f, 1f)
-        gravityDirectionIconTexture?.let { tex ->
-            renderGravityDirectionIcon(batch, session.gravityDirection, gravCx, gravCy, gravTexRadius, tex)
-        }
         if (pausePlay) {
             pauseButtonTexture?.let { tex ->
                 batch.draw(tex, pauseX, pauseY, pauseSize, pauseSize)
@@ -450,7 +436,7 @@ class HudRenderer {
         layout.setText(labelFont, timerStr)
         labelFont.draw(batch, timerStr, timerCx - layout.width * 0.5f, timerMidY + layout.height * 0.5f)
 
-        val swipeColX = gravCx + gravR + barH * 0.065f
+        val swipeColX = hudX + hudW * 0.065f
         val swipeValStr = "${session.swipeCount}"
         val swipeLblScale = (u * barH * 0.27f / textK).coerceIn(0.95f, 2.15f)
         val swipeValScale = (u * barH * 0.30f / textK).coerceIn(1.0f, 2.25f)
@@ -475,72 +461,6 @@ class HudRenderer {
         smallFont.color = NeonTheme.HUD_TEXT_MUTED
 
         batch.end()
-    }
-
-    private fun renderGravityIndicatorDisc(cx: Float, cy: Float, radius: Float) {
-        val k = (radius / 28f).coerceIn(0.85f, 1.35f)
-        sr.color = Color(0.035f, 0.04f, 0.1f, 0.95f)
-        sr.circle(cx, cy, radius + 3f * k, 24)
-
-        sr.color = Color(NeonTheme.HUD_RIM_PURPLE.r, NeonTheme.HUD_RIM_PURPLE.g, NeonTheme.HUD_RIM_PURPLE.b, 0.35f)
-        sr.circle(cx, cy, radius + 1.2f * k, 24)
-
-        sr.color = Color(0.04f, 0.045f, 0.11f, 1f)
-        sr.circle(cx, cy, radius - 1f * k, 24)
-    }
-
-    /** Fallback when art is missing: procedural triangle, same directions as before. */
-    private fun renderGravityIndicatorProceduralArrow(direction: GravityDirection, cx: Float, cy: Float, radius: Float) {
-        val k = (radius / 28f).coerceIn(0.85f, 1.35f)
-        sr.color = Color(NeonTheme.HUD_RIM_CYAN.r, NeonTheme.HUD_RIM_CYAN.g, NeonTheme.HUD_RIM_CYAN.b, 0.95f)
-        val angle = when (direction) {
-            GravityDirection.DOWN -> -Math.PI.toFloat() / 2f
-            GravityDirection.UP -> Math.PI.toFloat() / 2f
-            GravityDirection.LEFT -> Math.PI.toFloat()
-            GravityDirection.RIGHT -> 0f
-        }
-        val arrowLen = radius * 0.68f
-        val tipX = cx + cos(angle) * arrowLen
-        val tipY = cy + sin(angle) * arrowLen
-        val perp = 8f * k
-        val perpX = -sin(angle) * perp
-        val perpY = cos(angle) * perp
-
-        sr.triangle(
-            cx - cos(angle) * 7f * k + perpX, cy - sin(angle) * 7f * k + perpY,
-            cx - cos(angle) * 7f * k - perpX, cy - sin(angle) * 7f * k - perpY,
-            tipX, tipY
-        )
-    }
-
-    /** Texture default orientation: **up** (+Y). LibGDX [rotation] is degrees CCW. */
-    private fun renderGravityDirectionIcon(
-        batch: SpriteBatch,
-        direction: GravityDirection,
-        cx: Float,
-        cy: Float,
-        radius: Float,
-        tex: Texture
-    ) {
-        val rotDeg = when (direction) {
-            GravityDirection.UP -> 0f
-            GravityDirection.LEFT -> 90f
-            GravityDirection.DOWN -> 180f
-            GravityDirection.RIGHT -> -90f
-        }
-        val tw = tex.width.toFloat()
-        val th = tex.height.toFloat()
-        val maxSide = radius * 4.05f
-        val (drawW, drawH) = if (tw >= th) {
-            maxSide to maxSide * (th / tw)
-        } else {
-            maxSide * (tw / th) to maxSide
-        }
-        val x = cx - drawW * 0.5f
-        val y = cy - drawH * 0.5f
-        val ox = drawW * 0.5f
-        val oy = drawH * 0.5f
-        batch.draw(tex, x, y, ox, oy, drawW, drawH, 1f, 1f, rotDeg, 0, 0, tex.width, tex.height, false, false)
     }
 
     private fun renderPauseIntegrated(x: Float, y: Float, size: Float, s: Float, breath: Float) {
@@ -846,28 +766,6 @@ class HudRenderer {
         }
     }.getOrNull()
 
-    private fun loadGravityDirectionIcon(): Texture? = runCatching {
-        val file = Gdx.files.internal("textures/gravity_direction_up.png")
-        if (!file.exists()) return null
-        val src = Pixmap(file)
-        if (src.format == Pixmap.Format.RGBA8888 && pixmapHasMeaningfulAlpha(src)) {
-            Texture(src).apply {
-                setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
-            }.also { src.dispose() }
-        } else {
-            val w = src.width
-            val h = src.height
-            val rgba = Pixmap(w, h, Pixmap.Format.RGBA8888)
-            rgba.setBlending(Pixmap.Blending.SourceOver)
-            rgba.drawPixmap(src, 0, 0)
-            src.dispose()
-            applyBlackKeyToPixmap(rgba, GRAVITY_ICON_BLACK_KEY_THRESHOLD)
-            Texture(rgba).apply {
-                setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
-            }.also { rgba.dispose() }
-        }
-    }.getOrNull()
-
     private fun pixmapHasMeaningfulAlpha(px: Pixmap): Boolean {
         val w = px.width
         val h = px.height
@@ -922,7 +820,6 @@ class HudRenderer {
         restartTexture?.dispose()
         topHudBgTexture?.dispose()
         pauseButtonTexture?.dispose()
-        gravityDirectionIconTexture?.dispose()
     }
 
     companion object {
@@ -933,8 +830,6 @@ class HudRenderer {
          * Too high eats into dark metal; too low leaves black fringes on JPEG exports.
          */
         private const val TOP_HUD_BG_BLACK_KEY_THRESHOLD = 9
-        /** Matte black background on gravity icon export; slightly looser than HUD bar to keep glow. */
-        private const val GRAVITY_ICON_BLACK_KEY_THRESHOLD = 14
         private val ORBITRON_EXTRA_CHARS = "·•…\u25CF\u25CB\u25C6\u25C7█"
     }
 }
