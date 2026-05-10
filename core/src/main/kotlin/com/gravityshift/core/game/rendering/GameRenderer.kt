@@ -10,6 +10,7 @@ import com.badlogic.gdx.graphics.glutils.ShapeRenderer
 import com.badlogic.gdx.math.Matrix4
 import com.gravityshift.core.game.entities.BallEntity
 import com.gravityshift.core.game.entities.GameEntity
+import com.gravityshift.core.game.entities.WallEntity
 import kotlin.math.min
 import kotlin.math.sin
 
@@ -69,23 +70,31 @@ class GameRenderer(private val camera: OrthographicCamera) {
         shapeRenderer.projectionMatrix = screenMatrix
         shapeRenderer.begin(ShapeRenderer.ShapeType.Filled)
 
-        val glow = 0.028f * pulse
-        shapeRenderer.color = Color(0f, 0.5f, 0.9f, glow)
+        val borderRgb = NeonTheme.ARENA_BORDER
+        val gWide = th + 2.1f
+        val haloWide = 0.05f * pulse
+        shapeRenderer.color = Color(borderRgb.r, borderRgb.g, borderRgb.b, haloWide)
+        shapeRenderer.rect(rectX - gWide, rectY - gWide, rectW + gWide * 2f, gWide)
+        shapeRenderer.rect(rectX - gWide, rectY + rectH, rectW + gWide * 2f, gWide)
+        shapeRenderer.rect(rectX - gWide, rectY, gWide, rectH)
+        shapeRenderer.rect(rectX + rectW, rectY, gWide, rectH)
+
         val g = th + 0.55f
+        val glow = 0.048f * pulse
+        shapeRenderer.color = Color(borderRgb.r, borderRgb.g, borderRgb.b, glow)
         shapeRenderer.rect(rectX - g, rectY - g, rectW + g * 2f, g)
         shapeRenderer.rect(rectX - g, rectY + rectH, rectW + g * 2f, g)
         shapeRenderer.rect(rectX - g, rectY, g, rectH)
         shapeRenderer.rect(rectX + rectW, rectY, g, rectH)
 
-        val c = Color(0f, 0.58f, 0.88f, 0.52f * pulse)
-        shapeRenderer.color = c
+        shapeRenderer.color = Color(borderRgb.r, borderRgb.g, borderRgb.b, 0.58f * pulse)
         shapeRenderer.rect(rectX, rectY, rectW, th)
         shapeRenderer.rect(rectX, rectY + rectH - th, rectW, th)
         shapeRenderer.rect(rectX, rectY, th, rectH)
         shapeRenderer.rect(rectX + rectW - th, rectY, th, rectH)
 
         val corner = (min(rectW, rectH) * 0.032f).coerceIn(8f, 20f)
-        shapeRenderer.color = Color(NeonTheme.BALL_CORE.r, NeonTheme.BALL_CORE.g, NeonTheme.BALL_CORE.b, 0.55f)
+        shapeRenderer.color = Color(borderRgb.r, borderRgb.g, borderRgb.b, 0.62f)
         shapeRenderer.rect(rectX, rectY, corner, th * 1.45f)
         shapeRenderer.rect(rectX, rectY, th * 1.45f, corner)
         shapeRenderer.rect(rectX + rectW - corner, rectY, corner, th * 1.45f)
@@ -119,34 +128,52 @@ class GameRenderer(private val camera: OrthographicCamera) {
         Gdx.gl.glEnable(GL20.GL_BLEND)
         Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA)
 
-        shapeRenderer.projectionMatrix = camera.combined
-        shapeRenderer.begin(ShapeRenderer.ShapeType.Filled)
+        try {
+            shapeRenderer.projectionMatrix = camera.combined
+            shapeRenderer.begin(ShapeRenderer.ShapeType.Filled)
 
-        for (entity in entities) {
-            entity.renderShapes(shapeRenderer)
+            for (entity in entities) {
+                if (entity is WallEntity) continue
+                entity.renderShapes(shapeRenderer)
+            }
+            ball.renderShapes(shapeRenderer)
+
+            shapeRenderer.end()
+
+            batch.projectionMatrix = camera.combined
+            batch.enableBlending()
+            batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA)
+            batch.begin()
+            for (entity in entities) {
+                entity.renderSprites(batch)
+            }
+            batch.end()
+
+            shapeRenderer.begin(ShapeRenderer.ShapeType.Filled)
+            for (entity in entities) {
+                if (entity is WallEntity) continue
+                entity.renderShapesForeground(shapeRenderer)
+            }
+            shapeRenderer.end()
+
+            // Arena frame: after level sprites so borders sit above platforms at the edges.
+            shapeRenderer.begin(ShapeRenderer.ShapeType.Filled)
+            for (entity in entities) {
+                if (entity is WallEntity) entity.renderShapes(shapeRenderer)
+            }
+            shapeRenderer.end()
+
+            batch.begin()
+            ball.renderSprites(batch)
+            batch.end()
+        } finally {
+            if (batch.isDrawing) {
+                runCatching { batch.end() }
+            }
+            if (shapeRenderer.isDrawing) {
+                runCatching { shapeRenderer.end() }
+            }
         }
-        ball.renderShapes(shapeRenderer)
-
-        shapeRenderer.end()
-
-        batch.projectionMatrix = camera.combined
-        batch.enableBlending()
-        batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA)
-        batch.begin()
-        for (entity in entities) {
-            entity.renderSprites(batch)
-        }
-        batch.end()
-
-        shapeRenderer.begin(ShapeRenderer.ShapeType.Filled)
-        for (entity in entities) {
-            entity.renderShapesForeground(shapeRenderer)
-        }
-        shapeRenderer.end()
-
-        batch.begin()
-        ball.renderSprites(batch)
-        batch.end()
     }
 
     fun dispose() {

@@ -23,9 +23,13 @@ object NeonTheme {
     val PLATFORM_EDGE = Color(0.15f, 0.5f, 0.7f, 0.9f)
     val PLATFORM_EDGE_GLOW = Color(0.1f, 0.6f, 0.9f, 0.3f)
 
-    // Walls (darker, subtler)
+    // Walls (darker, subtler) — arena frame uses [ARENA_BORDER]
     val WALL_FILL = Color(0.05f, 0.06f, 0.1f, 1f)
     val WALL_EDGE = Color(0.1f, 0.2f, 0.4f, 0.6f)
+    /** Boundary walls around the playfield (world-space frame). */
+    val ARENA_BORDER = Color(0f, 0.84f, 1f, 1f)
+    /** Soft halo drawn outside arena walls / under the screen frame. */
+    val ARENA_BORDER_GLOW = Color(0f, 0.78f, 1f, 0.2f)
 
     // Hazards - Spikes (hot magenta/red)
     val SPIKE_CORE = Color(1f, 0.05f, 0.3f, 1f)
