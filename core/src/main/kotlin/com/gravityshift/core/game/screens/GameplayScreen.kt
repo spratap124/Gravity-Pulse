@@ -44,14 +44,18 @@ class GameplayScreen(
     private val levelId: String,
     private val audioManager: AudioManager,
     private val saveManager: SaveManager,
-    private val haptics: HapticsProvider
+    private val haptics: HapticsProvider,
+    initialLifelinesRemaining: Int = GameSession.MAX_LIFELINES,
 ) : ScreenAdapter() {
 
     private val camera = OrthographicCamera()
     private val viewport = FitViewport(36f, 64f, camera)
     private val eventBus = EventBus()
     private val swipeManager = SwipeManager()
-    private val session = GameSession(state = GameState.PLAYING)
+    private val session = GameSession(
+        state = GameState.PLAYING,
+        lifelinesRemaining = initialLifelinesRemaining.coerceIn(0, GameSession.MAX_LIFELINES),
+    )
     private val gameRenderer = GameRenderer(camera)
     private val hudRenderer = HudRenderer()
 
@@ -363,7 +367,7 @@ class GameplayScreen(
         val nextId = "level_%03d".format(currentNum + 1)
         val nextFile = Gdx.files.internal("levels/$nextId.json")
         if (nextFile.exists()) {
-            game.startLevel(nextId)
+            game.startLevel(nextId, session.lifelinesRemaining)
         } else {
             game.showLevelSelect()
         }

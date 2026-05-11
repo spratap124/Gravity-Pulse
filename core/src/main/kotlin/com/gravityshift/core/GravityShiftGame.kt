@@ -13,6 +13,7 @@ import com.gravityshift.core.game.haptics.HapticsProvider
 import com.gravityshift.core.game.haptics.NoOpHapticsProvider
 import com.gravityshift.core.game.persistence.SaveManager
 import com.gravityshift.core.game.screens.*
+import com.gravityshift.core.game.state.GameSession
 
 class GravityShiftGame(
     val haptics: HapticsProvider = NoOpHapticsProvider(),
@@ -56,9 +57,15 @@ class GravityShiftGame(
         setScreen(SettingsScreen(this, saveManager, audioManager))
     }
 
-    fun startLevel(levelId: String) {
+    /**
+     * @param lifelinesRemaining Hearts to carry into this level. Defaults to [GameSession.MAX_LIFELINES]
+     * (e.g. level select). Use the current session value when advancing after a level complete.
+     */
+    fun startLevel(levelId: String, lifelinesRemaining: Int = GameSession.MAX_LIFELINES) {
         screen?.dispose()
-        setScreen(GameplayScreen(this, levelId, audioManager, saveManager, haptics))
+        setScreen(
+            GameplayScreen(this, levelId, audioManager, saveManager, haptics, lifelinesRemaining)
+        )
     }
 
     override fun dispose() {
