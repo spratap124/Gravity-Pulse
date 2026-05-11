@@ -8,14 +8,19 @@ import kotlin.math.min
 /**
  * Gameplay viewport + vertical stack: top HUD (full usable width), arena (module width),
  * bottom HUD (module width). Side gutters and safe insets apply horizontally.
+ *
+ * The gameplay [GameplayLayout.screenRect] is the outer arena slot (cyber frame); the GL
+ * [GameplayLayout.viewport] is inset by inner padding so the level reads inside the border.
  */
 data class GameplayLayout(
+    /** GL viewport origin (x, y) for world rendering; inset inside [screenRect]. */
     val viewportX: Int,
     val viewportY: Int,
     val viewportWidth: Int,
     val viewportHeight: Int,
     val worldWidth: Float,
     val worldHeight: Float,
+    /** Outer bounds in screen pixels for border / frame art (matches pre-inset arena slot). */
     val screenRectX: Float,
     val screenRectY: Float,
     val screenRectW: Float,
@@ -80,6 +85,12 @@ object GameLayout {
 
     /** Decorative bottom breathing; content stays above y = bottomReserve. */
     const val BOTTOM_BREATHING_FRAC = 0.05f
+
+    /**
+     * Per-side inset (in dp) between cyber frame outer rect and gameplay GL viewport.
+     * Keeps the ball and level art visibly inside the border.
+     */
+    const val GAMEPLAY_INNER_PAD_DP = 4f
 
     private const val TALL_ASPECT_RATIO = 1.95f
 
@@ -208,6 +219,15 @@ object GameLayout {
         val vpY = arenaBottomY
         val topHudBottomY = arenaBottomY + vpH + topArenaGap
 
+        val innerPadIdeal = (GAMEPLAY_INNER_PAD_DP * d).coerceIn(4f, 16f)
+        val maxPadW = (vpW - 32f) * 0.5f
+        val maxPadH = (vpH - 32f) * 0.5f
+        val innerPad = minOf(innerPadIdeal, maxPadW, maxPadH).coerceAtLeast(0f)
+        val innerX = vpX + innerPad
+        val innerY = vpY + innerPad
+        val innerW = (vpW - 2f * innerPad).coerceAtLeast(2f)
+        val innerH = (vpH - 2f * innerPad).coerceAtLeast(2f)
+
         val panelW = usableW
         val panelX = marginLeft
         val hudPanelRect = Rectangle(panelX, bottomHudBottomY, panelW, bottomHudH)
@@ -235,10 +255,10 @@ object GameLayout {
         )
 
         val layout = GameplayLayout(
-            viewportX = vpX.toInt().coerceAtLeast(0),
-            viewportY = vpY.toInt().coerceAtLeast(0),
-            viewportWidth = vpW.toInt().coerceAtLeast(2),
-            viewportHeight = vpH.toInt().coerceAtLeast(2),
+            viewportX = innerX.toInt().coerceAtLeast(0),
+            viewportY = innerY.toInt().coerceAtLeast(0),
+            viewportWidth = innerW.toInt().coerceAtLeast(2),
+            viewportHeight = innerH.toInt().coerceAtLeast(2),
             worldWidth = worldWidth,
             worldHeight = worldHeight,
             screenRectX = vpX,
