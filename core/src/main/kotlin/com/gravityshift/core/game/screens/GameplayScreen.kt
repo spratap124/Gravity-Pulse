@@ -34,6 +34,10 @@ import com.gravityshift.core.game.rendering.HudLevelInfo
 import com.gravityshift.core.game.rendering.HudRenderer
 import com.gravityshift.core.game.state.GameSession
 import com.gravityshift.core.game.state.GameState
+import kotlin.math.cos
+import kotlin.math.min
+import kotlin.math.sin
+import kotlin.random.Random
 
 class GameplayScreen(
     private val game: GravityShiftGame,
@@ -65,6 +69,12 @@ class GameplayScreen(
     private val PORTAL_COOLDOWN_TIME = 0.5f
     /** One hazard death per physics flush (multiple contacts in the same step only cost one life). */
     private var ballDeathConsumedThisFlush = false
+
+    /** World-space camera offset for spike / blade hits; see [updateScreenShake]. */
+    private var screenShakeTimerSec = 0f
+    private var screenShakePeakMagWorld = 0f
+    private var screenShakeOffsetX = 0f
+    private var screenShakeOffsetY = 0f
 
     private val buttonHandler = object : InputAdapter() {
         override fun touchDown(screenX: Int, screenY: Int, pointer: Int, button: Int): Boolean {
@@ -129,6 +139,7 @@ class GameplayScreen(
         val sw = Gdx.graphics.width
         val sh = Gdx.graphics.height
         val (layout, hudCtx) = computeLayout()
+        updateScreenShake(clamped)
 
         applyGameplayViewport(layout)
 
@@ -176,6 +187,7 @@ class GameplayScreen(
             if (ballDeathConsumedThisFlush) return@subscribe
             if (session.state != GameState.PLAYING) return@subscribe
             ballDeathConsumedThisFlush = true
+            triggerHazardScreenShake()
             session.lifelinesRemaining--
             if (session.lifelinesRemaining <= 0) {
                 session.lifelinesRemaining = 0
@@ -241,6 +253,7 @@ class GameplayScreen(
 
         world.setContactListener(GameplayContactListener(eventBus))
 
+        clearScreenShake()
         applyGameplayViewport(computeLayout().first)
     }
 
@@ -258,8 +271,41 @@ class GameplayScreen(
         viewport.setWorldSize(layout.worldWidth, layout.worldHeight)
         viewport.setScreenBounds(layout.viewportX, layout.viewportY, layout.viewportWidth, layout.viewportHeight)
         viewport.apply(true)
-        camera.position.set(layout.worldWidth / 2f, layout.worldHeight / 2f, 0f)
+        camera.position.set(
+            layout.worldWidth * 0.5f + screenShakeOffsetX,
+            layout.worldHeight * 0.5f + screenShakeOffsetY,
+            0f
+        )
         camera.update()
+    }
+
+    private fun triggerHazardScreenShake() {
+        val w = level.meta.gridWidth.toFloat()
+        val h = level.meta.gridHeight.toFloat()
+        screenShakePeakMagWorld = min(w, h) * SCREEN_SHAKE_MAG_FRAC
+        screenShakeTimerSec = SCREEN_SHAKE_DURATION_SEC
+    }
+
+    private fun clearScreenShake() {
+        screenShakeTimerSec = 0f
+        screenShakePeakMagWorld = 0f
+        screenShakeOffsetX = 0f
+        screenShakeOffsetY = 0f
+    }
+
+    private fun updateScreenShake(delta: Float) {
+        if (screenShakeTimerSec <= 0f) {
+            screenShakeOffsetX = 0f
+            screenShakeOffsetY = 0f
+            return
+        }
+        screenShakeTimerSec = (screenShakeTimerSec - delta).coerceAtLeast(0f)
+        val intensity =
+            if (SCREEN_SHAKE_DURATION_SEC > 1e-4f) screenShakeTimerSec / SCREEN_SHAKE_DURATION_SEC else 0f
+        val mag = screenShakePeakMagWorld * intensity * intensity
+        val angle = Random.nextFloat() * (Math.PI.toFloat() * 2f)
+        screenShakeOffsetX = cos(angle) * mag
+        screenShakeOffsetY = sin(angle) * mag
     }
 
     private fun processInput() {
@@ -293,6 +339,7 @@ class GameplayScreen(
     private fun restartLevel() {
         world.dispose()
         accumulator = 0f
+        clearScreenShake()
         session.state = GameState.PLAYING
         session.timerSec = 0f
         session.swipeCount = 0
@@ -334,5 +381,11 @@ class GameplayScreen(
         if (currentNum >= saveManager.highestUnlockedLevel) {
             saveManager.highestUnlockedLevel = currentNum + 1
         }
+    }
+
+    private companion object {
+        private const val SCREEN_SHAKE_DURATION_SEC = 0.26f
+        /** Peak offset in world units as a fraction of the smaller grid dimension (bump if shake feels too subtle). */
+        private const val SCREEN_SHAKE_MAG_FRAC = 0.065f
     }
 }

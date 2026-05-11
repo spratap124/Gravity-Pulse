@@ -90,7 +90,7 @@ object GameLayout {
      * Per-side inset (in dp) between cyber frame outer rect and gameplay GL viewport.
      * Keeps the ball and level art visibly inside the border.
      */
-    const val GAMEPLAY_INNER_PAD_DP = 4f
+    const val GAMEPLAY_INNER_PAD_DP = 6f
 
     private const val TALL_ASPECT_RATIO = 1.95f
 
