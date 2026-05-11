@@ -63,6 +63,8 @@ class GameplayScreen(
     private var accumulator = 0f
     private var portalCooldown = 0f
     private val PORTAL_COOLDOWN_TIME = 0.5f
+    /** One hazard death per physics flush (multiple contacts in the same step only cost one life). */
+    private var ballDeathConsumedThisFlush = false
 
     private val buttonHandler = object : InputAdapter() {
         override fun touchDown(screenX: Int, screenY: Int, pointer: Int, button: Int): Boolean {
@@ -116,6 +118,7 @@ class GameplayScreen(
         val clamped = delta.coerceAtMost(0.05f)
 
         if (session.state == GameState.PLAYING) {
+            ballDeathConsumedThisFlush = false
             processInput()
             stepPhysics(clamped)
             updateEntities(clamped)
@@ -170,9 +173,19 @@ class GameplayScreen(
 
     private fun subscribeEvents() {
         eventBus.subscribe<GameEvent.BallDeath> {
-            session.state = GameState.GAME_OVER
-            audioManager.play(SfxType.DEATH)
-            if (saveManager.hapticsEnabled) haptics.strongPulse()
+            if (ballDeathConsumedThisFlush) return@subscribe
+            if (session.state != GameState.PLAYING) return@subscribe
+            ballDeathConsumedThisFlush = true
+            session.lifelinesRemaining--
+            if (session.lifelinesRemaining <= 0) {
+                session.lifelinesRemaining = 0
+                session.state = GameState.GAME_OVER
+                audioManager.play(SfxType.DEATH)
+                if (saveManager.hapticsEnabled) haptics.strongPulse()
+            } else {
+                respawnBall()
+                if (saveManager.hapticsEnabled) haptics.lightPulse()
+            }
         }
         eventBus.subscribe<GameEvent.LevelCompleted> {
             session.state = GameState.LEVEL_COMPLETE
@@ -283,10 +296,19 @@ class GameplayScreen(
         session.state = GameState.PLAYING
         session.timerSec = 0f
         session.swipeCount = 0
+        session.lifelinesRemaining = GameSession.MAX_LIFELINES
         eventBus.clear()
         subscribeEvents()
         initWorld()
         Gdx.input.inputProcessor = InputMultiplexer(buttonHandler, swipeManager)
+    }
+
+    private fun respawnBall() {
+        val spawn = level.ballSpawn
+        ball.body.setTransform(spawn.x, spawn.y, 0f)
+        ball.body.linearVelocity.setZero()
+        ball.body.angularVelocity = 0f
+        ball.body.isAwake = true
     }
 
     private fun advanceLevel() {

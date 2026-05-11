@@ -83,6 +83,16 @@ class HudRenderer {
     private val gravityDirectionTexture: Texture? =
         loadKeyedHudIconTexture("textures/gravity_direction_up.png", GRAVITY_ICON_BLACK_KEY_THRESHOLD)
 
+    /**
+     * Active / inactive lifeline panel art (flat black matte outside frame). Loaded via
+     * [loadKeyedHudIconTexture] so RGBA near-black becomes transparent — required whenever HUD
+     * PNGs use a black backdrop instead of real alpha.
+     */
+    private val lifelineActiveTexture: Texture? =
+        loadKeyedHudIconTexture("textures/lifeline_active.png", LIFELINE_ICON_BLACK_KEY_THRESHOLD)
+    private val lifelineInactiveTexture: Texture? =
+        loadKeyedHudIconTexture("textures/lifeline_inactive.png", LIFELINE_ICON_BLACK_KEY_THRESHOLD)
+
     private var gravityIconRotationDeg = 0f
 
     private val buttonBounds = mutableMapOf<HudButton, Rectangle>()
@@ -452,7 +462,14 @@ class HudRenderer {
             layout.setText(titleFont, titleStr)
         }
         val titleBaseline = barMidY + layout.height * 0.38f
-        val dotsAboveY = titleBaseline + layout.height * 0.95f + barH * 0.1f
+
+        val heartIconSize = max(7f, barH * 0.12f)
+        val heartCx = titleCx - barH * 0.04f
+        val topOfTopHud = topBarBottom + barH
+        val gapAboveBar = max(8f * d, barH * 0.12f)
+        val heartCyDesired = topOfTopHud + gapAboveBar + heartIconSize * 0.42f
+        val heartCyCeiling = ctx.screenHeight - ctx.safeTop - max(10f * d, heartIconSize * 0.65f)
+        val heartCy = min(heartCyDesired, heartCyCeiling).coerceAtLeast(topOfTopHud + gapAboveBar * 0.35f)
 
         val useArtBanner = topHudBgTexture != null
 
@@ -528,9 +545,6 @@ class HudRenderer {
             }
         }
 
-        smallFont.data.setScale((u * barH * 0.30f / textK).coerceIn(1.0f, 2.0f))
-        renderMissionDots(info.stars, titleCx, dotsAboveY, s, barH)
-
         titleFont.data.setScale(titleScale)
         titleFont.color = NeonTheme.HUD_TEXT_PRIMARY
         layout.setText(titleFont, titleStr)
@@ -578,6 +592,12 @@ class HudRenderer {
         valueFont.draw(batch, swipeValStr, snapHudPx(swipeColX), snapHudPx(numBaseline))
         smallFont.draw(batch, "SWIPES", snapHudPx(swipeColX), snapHudPx(lblBaseline))
 
+        batch.end()
+
+        renderLifelineHearts(session, heartCx, heartCy, barH, d, matrix)
+
+        batch.projectionMatrix = matrix
+        batch.begin()
         applyFontScales(ctx.uiScale)
         smallFont.color = NeonTheme.HUD_TEXT_MUTED
 
@@ -600,28 +620,68 @@ class HudRenderer {
         sr.rect(cx + gap, cy - barH / 2f, barW, barH)
     }
 
-    private fun renderMissionDots(earned: Int, cx: Float, y: Float, s: Float, barH: Float) {
-        val spacing = max(12f * s, barH * 0.17f)
-        for (i in 0 until 3) {
-            val filled = i < earned
-            val ph = pulse01(hudAnimTime + i * 0.37f, 0.65f)
-            val c = if (filled) {
-                NeonTheme.HUD_RIM_PURPLE.cpy().lerp(NeonTheme.HUD_GLOW_PURPLE_SOFT, ph * 0.42f)
-            } else {
-                Color(NeonTheme.HUD_RIM_PURPLE.r, NeonTheme.HUD_RIM_PURPLE.g, NeonTheme.HUD_RIM_PURPLE.b, 0.32f)
+    /** Lifeline row: keyed textures above top HUD, or vector fallback if assets missing. */
+    private fun renderLifelineHearts(
+        session: GameSession,
+        cx: Float,
+        cy: Float,
+        barH: Float,
+        density: Float,
+        matrix: Matrix4
+    ) {
+        val active = lifelineActiveTexture
+        val inactive = lifelineInactiveTexture
+        val n = GameSession.MAX_LIFELINES
+
+        if (active != null && inactive != null) {
+            val ih = max(8f, barH * 0.17f)
+            val iw = ih * (active.width.toFloat() / active.height.toFloat())
+            val spacing = maxOf(12f * density, barH * 0.16f, iw * 1.06f)
+            val totalW = (n - 1) * spacing
+            val x0 = cx - totalW * 0.5f
+
+            batch.projectionMatrix = matrix
+            batch.begin()
+            batch.setColor(1f, 1f, 1f, 1f)
+            for (i in 0 until n) {
+                val tex = if (i < session.lifelinesRemaining) active else inactive
+                val w = ih * (tex.width.toFloat() / tex.height.toFloat())
+                val ix = x0 + i * spacing - w * 0.5f
+                val iy = cy - ih * 0.5f
+                batch.draw(tex, ix, iy, w, ih)
             }
-            smallFont.color = c
-            layout.setText(smallFont, if (filled) "\u25CF" else "\u25CB")
-            val sx = cx + (i - 1) * spacing
-            smallFont.draw(
-                batch, layout,
-                snapHudPx(sx - layout.width / 2f),
-                snapHudPx(y + layout.height * 0.35f)
-            )
+            batch.end()
+        } else {
+            val spacing = max(12f * density, barH * 0.16f)
+            val size = max(7f, barH * 0.11f)
+            val totalW = (n - 1) * spacing
+            val x0 = cx - totalW * 0.5f
+            sr.projectionMatrix = matrix
+            sr.begin(ShapeRenderer.ShapeType.Filled)
+            for (i in 0 until n) {
+                val filled = i < session.lifelinesRemaining
+                drawHeartIcon(sr, x0 + i * spacing, cy, size, filled)
+            }
+            sr.end()
         }
     }
 
-    // ─── BOTTOM BAR — cyberpunk panel art + anchors ───────────────────────────────
+    private fun drawHeartIcon(sr: ShapeRenderer, cx: Float, cy: Float, size: Float, filled: Boolean) {
+        val r = size * 0.28f
+        val bump = size * 0.16f
+        sr.color = if (filled) {
+            Color(1f, 0.28f, 0.42f, 0.95f)
+        } else {
+            Color(0.32f, 0.32f, 0.4f, 0.65f)
+        }
+        sr.circle(cx - bump, cy + bump * 0.35f, r, 12)
+        sr.circle(cx + bump, cy + bump * 0.35f, r, 12)
+        sr.triangle(
+            cx - size * 0.48f, cy + bump * 0.05f,
+            cx + size * 0.48f, cy + bump * 0.05f,
+            cx, cy - size * 0.52f
+        )
+    }
 
     private fun targetGravityIconRotation(dir: GravityDirection): Float = when (dir) {
         GravityDirection.UP -> 0f
@@ -894,8 +954,9 @@ class HudRenderer {
     }
 
     /**
-     * HUD icons (restart, gravity) often ship with a flat black matte. RGBA with real alpha loads as-is;
-     * otherwise copy to RGBA8888 and key near-black so the panel shows through.
+     * HUD icons (restart, gravity, lifeline, …) often ship with a flat black matte instead of alpha.
+     * RGBA with real alpha loads as-is; otherwise copy to RGBA8888 and key near-black so transparent
+     * regions stay transparent (same approach as [GoalEntity] keyed goal art).
      */
     private fun loadKeyedHudIconTexture(path: String, blackKeyThreshold: Int): Texture? = runCatching {
         val file = Gdx.files.internal(path)
@@ -1000,6 +1061,8 @@ class HudRenderer {
         restartTexture?.dispose()
         bottomHudPanelTexture?.dispose()
         gravityDirectionTexture?.dispose()
+        lifelineActiveTexture?.dispose()
+        lifelineInactiveTexture?.dispose()
         topHudBgTexture?.dispose()
         pauseButtonTexture?.dispose()
     }
@@ -1018,6 +1081,8 @@ class HudRenderer {
         /** Matte black around restart / gravity icon art; avoid eating dark non-black UI detail. */
         private const val RESTART_BLACK_KEY_THRESHOLD = 14
         private const val GRAVITY_ICON_BLACK_KEY_THRESHOLD = 14
+        /** Lifeline icons: matte black surround keyed out (same policy as restart / gravity / goal art). */
+        private const val LIFELINE_ICON_BLACK_KEY_THRESHOLD = 14
         private val ORBITRON_EXTRA_CHARS = "·•…\u25CF\u25CB\u25C6\u25C7█"
     }
 }
