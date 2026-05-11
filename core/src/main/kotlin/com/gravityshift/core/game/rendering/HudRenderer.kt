@@ -1,6 +1,7 @@
 package com.gravityshift.core.game.rendering
 
 import com.badlogic.gdx.Application
+import com.badlogic.gdx.files.FileHandle
 import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.graphics.Color
 import com.badlogic.gdx.graphics.GL20
@@ -11,10 +12,13 @@ import com.badlogic.gdx.graphics.g2d.GlyphLayout
 import com.badlogic.gdx.graphics.g2d.SpriteBatch
 import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator
 import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator.FreeTypeFontParameter
+import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator.Hinting
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer
 import com.badlogic.gdx.math.Matrix4
 import com.badlogic.gdx.math.Rectangle
 import com.gravityshift.core.game.config.SafeInsets
+import com.gravityshift.core.game.gravity.GravityDirection
+import com.gravityshift.core.game.layout.BottomHudLayout
 import com.gravityshift.core.game.layout.GameLayout
 import com.gravityshift.core.game.layout.HudLayoutContext
 import com.gravityshift.core.game.state.GameSession
@@ -22,6 +26,8 @@ import com.gravityshift.core.game.state.GameState
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.exp
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -51,15 +57,14 @@ class HudRenderer {
     private var smallFont: BitmapFont = BitmapFont()
     private var bigTitleFont: BitmapFont = BitmapFont()
     private var btnFont: BitmapFont = BitmapFont()
+    /** Bold Orbitron for swipe count, world #, level #; timer uses [labelFont] (medium). */
+    private var valueFont: BitmapFont = BitmapFont()
     private val layout = GlyphLayout()
 
     private var orbitronAttempted = false
 
-    private val restartTexture: Texture? = runCatching {
-        Texture(Gdx.files.internal("textures/btn_restart.png")).apply {
-            setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
-        }
-    }.getOrNull()
+    private val restartTexture: Texture? =
+        loadKeyedHudIconTexture("textures/btn_restart.png", RESTART_BLACK_KEY_THRESHOLD)
 
     private val topHudBgTexture: Texture? = loadTopHudBackgroundTexture()
 
@@ -68,6 +73,17 @@ class HudRenderer {
             setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
         }
     }.getOrNull()
+
+    private val bottomHudPanelTexture: Texture? = runCatching {
+        Texture(Gdx.files.internal("textures/bottom_hud_panel.png")).apply {
+            setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
+        }
+    }.getOrNull()
+
+    private val gravityDirectionTexture: Texture? =
+        loadKeyedHudIconTexture("textures/gravity_direction_up.png", GRAVITY_ICON_BLACK_KEY_THRESHOLD)
+
+    private var gravityIconRotationDeg = 0f
 
     private val buttonBounds = mutableMapOf<HudButton, Rectangle>()
     private var hudAnimTime = 0f
@@ -97,7 +113,7 @@ class HudRenderer {
             if (session.state == GameState.PLAYING || session.state == GameState.PAUSED ||
                 session.state == GameState.GAME_OVER || session.state == GameState.LEVEL_COMPLETE) {
                 renderTopBar(matrix, session, info, ctx)
-                renderBottomBar(matrix, info, ctx)
+                renderBottomBar(matrix, session, info, ctx)
             }
 
             when (session.state) {
@@ -130,70 +146,167 @@ class HudRenderer {
     }
 
     /**
-     * Desktop/iOS: loads Orbitron via FreeType. **Android:** skipped — gdx-freetype + variable TTFs are a
-     * common source of native crashes; HUD uses the default LibGDX bitmap font there.
+     * Snap HUD text to device pixels to reduce subpixel blur; call after layout, before [BitmapFont.draw].
      */
-    private fun ensureOrbitronFonts(uiScale: Float) {
-        if (orbitronAttempted) return
-        if (Gdx.app.type == Application.ApplicationType.Android) {
-            orbitronAttempted = true
-            return
-        }
+    private fun snapHudPx(v: Float): Float = v.roundToInt().toFloat()
 
-        val file = Gdx.files.internal(ORBITRON_VARIABLE)
-        if (!file.exists()) {
-            orbitronAttempted = true
-            return
+    private fun forEachHudFontPageTexture(font: BitmapFont, block: (Texture) -> Unit) {
+        val seen = HashSet<Texture>()
+        val regs = font.regions
+        for (i in 0 until regs.size) {
+            val tex = regs[i].texture
+            if (seen.add(tex)) block(tex)
         }
+    }
 
-        val gen = try {
-            FreeTypeFontGenerator(file)
-        } catch (t: Throwable) {
-            Gdx.app.error(TAG, "FreeType generator failed for Orbitron", t)
-            orbitronAttempted = true
-            return
+    private fun configureHudFontIntegerPositions() {
+        for (f in arrayOf(titleFont, labelFont, smallFont, valueFont, bigTitleFont, btnFont)) {
+            f.setUseIntegerPositions(true)
         }
+    }
 
-        val chars = FreeTypeFontGenerator.DEFAULT_CHARS + ORBITRON_EXTRA_CHARS
+    /** Default 15px Arial bitmap scaled up is soft; Nearest keeps edges readable when vector fonts fail. */
+    private fun applyFallbackHudFontFilters() {
+        for (f in arrayOf(titleFont, labelFont, smallFont, valueFont, bigTitleFont, btnFont)) {
+            forEachHudFontPageTexture(f) { tex ->
+                tex.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest)
+            }
+        }
+        configureHudFontIntegerPositions()
+    }
+
+    private fun applyVectorHudFontFilters() {
+        for (f in arrayOf(titleFont, labelFont, smallFont, valueFont, bigTitleFont, btnFont)) {
+            forEachHudFontPageTexture(f) { tex ->
+                tex.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
+            }
+        }
+        configureHudFontIntegerPositions()
+    }
+
+    private fun hudOrbitronCharset(): String =
+        FreeTypeFontGenerator.DEFAULT_CHARS + ORBITRON_EXTRA_CHARS
+
+    private fun orbitronPixelSize(uiScale: Float, mult: Float): Int {
         val d = Gdx.graphics.density.coerceIn(1f, 4f)
         val u = uiScale.coerceIn(0.92f, 1.2f)
+        return (18f * mult * u * sqrt(d)).toInt().coerceIn(16, 72)
+    }
 
-        fun pixelSize(mult: Float): Int =
-            (17f * mult * u * sqrt(d)).toInt().coerceIn(11, 56)
-
-        fun param(mult: Float) = FreeTypeFontParameter().apply {
-            size = pixelSize(mult)
-            characters = chars
-            incremental = true
+    private fun orbitronBaseParam(uiScale: Float, mult: Float, spaceX: Int, incremental: Boolean) =
+        FreeTypeFontParameter().apply {
+            size = orbitronPixelSize(uiScale, mult)
+            characters = hudOrbitronCharset()
+            this.incremental = incremental
             minFilter = Texture.TextureFilter.Linear
             magFilter = Texture.TextureFilter.Linear
+            hinting = Hinting.Slight
+            borderWidth = 0f
+            this.spaceX = spaceX
         }
 
+    /** League of Moveable Type static Orbitron (Medium + Bold): reliable on Android FreeType. */
+    private fun tryLoadOrbitronStatic(uiScale: Float, medium: FileHandle, bold: FileHandle): Boolean {
+        val genM = try {
+            FreeTypeFontGenerator(medium)
+        } catch (t: Throwable) {
+            Gdx.app.error(TAG, "Orbitron Medium generator failed", t)
+            return false
+        }
+        val genB = try {
+            FreeTypeFontGenerator(bold)
+        } catch (t: Throwable) {
+            Gdx.app.error(TAG, "Orbitron Bold generator failed", t)
+            genM.dispose()
+            return false
+        }
         val built = mutableListOf<BitmapFont>()
-        try {
-            built.add(gen.generateFont(param(1.42f)))
-            built.add(gen.generateFont(param(1.12f)))
-            built.add(gen.generateFont(param(0.70f)))
-            built.add(gen.generateFont(param(1.62f)))
-            built.add(gen.generateFont(param(0.96f)))
-            titleFont.dispose()
-            labelFont.dispose()
-            smallFont.dispose()
-            bigTitleFont.dispose()
-            btnFont.dispose()
+        return try {
+            built.add(genM.generateFont(orbitronBaseParam(uiScale, 1.42f, 1, false)))
+            built.add(genM.generateFont(orbitronBaseParam(uiScale, 1.12f, 0, false)))
+            built.add(genM.generateFont(orbitronBaseParam(uiScale, 0.70f, 0, false)))
+            built.add(genB.generateFont(orbitronBaseParam(uiScale, 1.12f, 0, false)))
+            built.add(genB.generateFont(orbitronBaseParam(uiScale, 1.62f, 0, false)))
+            built.add(genM.generateFont(orbitronBaseParam(uiScale, 0.96f, 0, false)))
+            val old = arrayOf(titleFont, labelFont, smallFont, valueFont, bigTitleFont, btnFont)
             titleFont = built[0]
             labelFont = built[1]
             smallFont = built[2]
-            bigTitleFont = built[3]
-            btnFont = built[4]
+            valueFont = built[3]
+            bigTitleFont = built[4]
+            btnFont = built[5]
             built.clear()
+            old.forEach { it.dispose() }
+            applyVectorHudFontFilters()
+            true
         } catch (t: Throwable) {
             built.forEach { it.dispose() }
-            Gdx.app.error(TAG, "Orbitron font generation failed", t)
+            Gdx.app.error(TAG, "Orbitron static face load failed", t)
+            false
+        } finally {
+            genM.dispose()
+            genB.dispose()
+        }
+    }
+
+    /** Variable Orbitron fallback (non-Android only): pre-baked glyphs, no incremental raster. */
+    private fun tryLoadOrbitronVariable(uiScale: Float, file: FileHandle): Boolean {
+        val gen = try {
+            FreeTypeFontGenerator(file)
+        } catch (t: Throwable) {
+            Gdx.app.error(TAG, "FreeType (variable Orbitron) failed", t)
+            return false
+        }
+        val built = mutableListOf<BitmapFont>()
+        return try {
+            fun p(m: Float, sx: Int = 0) = orbitronBaseParam(uiScale, m, sx, false)
+            built.add(gen.generateFont(p(1.42f, 1)))
+            built.add(gen.generateFont(p(1.12f)))
+            built.add(gen.generateFont(p(0.70f)))
+            built.add(gen.generateFont(p(1.14f)))
+            built.add(gen.generateFont(p(1.62f)))
+            built.add(gen.generateFont(p(0.96f)))
+            val old = arrayOf(titleFont, labelFont, smallFont, valueFont, bigTitleFont, btnFont)
+            titleFont = built[0]
+            labelFont = built[1]
+            smallFont = built[2]
+            valueFont = built[3]
+            bigTitleFont = built[4]
+            btnFont = built[5]
+            built.clear()
+            old.forEach { it.dispose() }
+            applyVectorHudFontFilters()
+            true
+        } catch (t: Throwable) {
+            built.forEach { it.dispose() }
+            Gdx.app.error(TAG, "Orbitron variable generation failed", t)
+            false
         } finally {
             gen.dispose()
-            orbitronAttempted = true
         }
+    }
+
+    /**
+     * Loads real Orbitron for the HUD: **static Medium + Bold** from [ORBITRON_STATIC_MEDIUM] /
+     * [ORBITRON_STATIC_BOLD] (bundled; works on Android). Falls back to Google variable TTF on desktop
+     * only if static files are missing; last resort is default bitmap + Nearest.
+     */
+    private fun ensureOrbitronFonts(uiScale: Float) {
+        if (orbitronAttempted) return
+        orbitronAttempted = true
+
+        val medium = Gdx.files.internal(ORBITRON_STATIC_MEDIUM)
+        val bold = Gdx.files.internal(ORBITRON_STATIC_BOLD)
+        if (medium.exists() && bold.exists() && tryLoadOrbitronStatic(uiScale, medium, bold)) {
+            return
+        }
+        if (Gdx.app.type != Application.ApplicationType.Android) {
+            val variable = Gdx.files.internal(ORBITRON_VARIABLE)
+            if (variable.exists() && tryLoadOrbitronVariable(uiScale, variable)) {
+                return
+            }
+        }
+        applyFallbackHudFontFilters()
     }
 
     /** Uniform scale for ui density; relative emphasis uses temporary setScale multipliers in draw methods. */
@@ -203,6 +316,7 @@ class HudRenderer {
         labelFont.data.setScale(u)
         smallFont.data.setScale(u)
         bigTitleFont.data.setScale(u)
+        valueFont.data.setScale(u)
         btnFont.data.setScale(u)
     }
 
@@ -302,7 +416,7 @@ class HudRenderer {
         var pauseX = 0f
         var pauseY = 0f
         if (pausePlay) {
-            pauseX = z.rightX + z.rightW - padSide - pauseSize - rightClusterShift + 4f
+            pauseX = z.rightX + z.rightW - padSide - pauseSize - rightClusterShift + 6f
             pauseY = barMidY - pauseSize * 0.5f - 7f
             val padTouch = max(4f * s, (ctx.minTouchPx - pauseSize) / 2f)
             buttonBounds[HudButton.PAUSE] = Rectangle(
@@ -420,7 +534,11 @@ class HudRenderer {
         titleFont.data.setScale(titleScale)
         titleFont.color = NeonTheme.HUD_TEXT_PRIMARY
         layout.setText(titleFont, titleStr)
-        titleFont.draw(batch, titleStr, titleCx - layout.width * 0.5f, titleBaseline)
+        titleFont.draw(
+            batch, titleStr,
+            snapHudPx(titleCx - layout.width * 0.5f),
+            snapHudPx(titleBaseline)
+        )
 
         val totalSec = session.timerSec.toInt().coerceAtLeast(0)
         val timerStr = "%02d:%02d".format(totalSec / 60, totalSec % 60)
@@ -430,32 +548,35 @@ class HudRenderer {
             warn < 10f -> NeonTheme.HUD_WARNING
             else -> NeonTheme.HUD_TEXT_PRIMARY
         }
-        val timerScale = (u * barH * 0.32f / textK).coerceIn(1.0f, 2.45f)
-        labelFont.data.setScale(timerScale)
+        val timerScale = (u * barH * 0.115f / textK).coerceIn(0.5f, 1.12f)
+        labelFont.data.setScale(timerScale * 0.94f, timerScale)
         labelFont.color = timerCol
         layout.setText(labelFont, timerStr)
-        labelFont.draw(batch, timerStr, timerCx - layout.width * 0.5f, timerMidY + layout.height * 0.5f)
+        labelFont.draw(
+            batch, timerStr,
+            snapHudPx(timerCx - layout.width * 0.5f),
+            snapHudPx(timerMidY + layout.height * 0.5f)
+        )
 
         val swipeColX = hudX + hudW * 0.065f
         val swipeValStr = "${session.swipeCount}"
-        val swipeLblScale = (u * barH * 0.27f / textK).coerceIn(0.95f, 2.15f)
-        val swipeValScale = (u * barH * 0.30f / textK).coerceIn(1.0f, 2.25f)
-        labelFont.data.setScale(swipeValScale)
-        labelFont.color = NeonTheme.HUD_TEXT_PRIMARY
-        layout.setText(labelFont, swipeValStr)
+        val swipeLblScale = (u * barH * 0.138f / textK).coerceIn(0.5f, 1.28f)
+        val swipeValScale = (u * barH * 0.148f / textK).coerceIn(0.5f, 1.32f)
+        valueFont.data.setScale(swipeValScale)
+        valueFont.color = NeonTheme.HUD_TEXT_PRIMARY
+        layout.setText(valueFont, swipeValStr)
         val hNum = layout.height
-        labelFont.data.setScale(swipeLblScale)
-        layout.setText(labelFont, "SWIPES")
+        smallFont.color = NeonTheme.HUD_RIM_CYAN.cpy().lerp(NeonTheme.HUD_TEXT_PRIMARY, 0.42f).apply { a = 0.9f }
+        smallFont.data.setScale(swipeLblScale)
+        layout.setText(smallFont, "SWIPES")
         val hLbl = layout.height
         val swipeLineGap = barH * 0.028f
         val numBaseline = barMidY - (hLbl + swipeLineGap + hNum) * 0.5f + hNum * 0.32f
         val lblBaseline = numBaseline + hNum + swipeLineGap + hLbl * 0.3f
 
-        labelFont.data.setScale(swipeValScale)
-        labelFont.draw(batch, swipeValStr, swipeColX, numBaseline)
-        labelFont.data.setScale(swipeLblScale)
-        labelFont.color = NeonTheme.HUD_TEXT_PRIMARY
-        labelFont.draw(batch, "SWIPES", swipeColX, lblBaseline)
+        valueFont.data.setScale(swipeValScale)
+        valueFont.draw(batch, swipeValStr, snapHudPx(swipeColX), snapHudPx(numBaseline))
+        smallFont.draw(batch, "SWIPES", snapHudPx(swipeColX), snapHudPx(lblBaseline))
 
         applyFontScales(ctx.uiScale)
         smallFont.color = NeonTheme.HUD_TEXT_MUTED
@@ -492,110 +613,119 @@ class HudRenderer {
             smallFont.color = c
             layout.setText(smallFont, if (filled) "\u25CF" else "\u25CB")
             val sx = cx + (i - 1) * spacing
-            smallFont.draw(batch, layout, sx - layout.width / 2f, y + layout.height * 0.35f)
+            smallFont.draw(
+                batch, layout,
+                snapHudPx(sx - layout.width / 2f),
+                snapHudPx(y + layout.height * 0.35f)
+            )
         }
     }
 
-    // ─── BOTTOM BAR ───────────────────────────────────────────────────────────────
+    // ─── BOTTOM BAR — cyberpunk panel art + anchors ───────────────────────────────
 
-    private fun renderBottomBar(matrix: Matrix4, info: HudLevelInfo, ctx: HudLayoutContext) {
-        val s = ctx.uiScale
-        val barH = ctx.bottomBarHeightPx
-        val barBottom = ctx.bottomHudRectBottomY
-        val moduleX = ctx.moduleContentX
-        val moduleW = ctx.moduleContentW
+    private fun targetGravityIconRotation(dir: GravityDirection): Float = when (dir) {
+        GravityDirection.UP -> 0f
+        GravityDirection.RIGHT -> -90f
+        GravityDirection.DOWN -> 180f
+        GravityDirection.LEFT -> 90f
+    }
+
+    private fun renderBottomBar(matrix: Matrix4, session: GameSession, info: HudLevelInfo, ctx: HudLayoutContext) {
+        val m = ctx.bottomHudMetrics
         val breath = pulse01(hudAnimTime + 0.5f, 0.29f)
+        val d = Gdx.graphics.density.coerceAtLeast(0.75f)
 
-        val pad = 10f * s
-        val restartHitW = max(52f * s, ctx.minTouchPx * 1.08f).coerceAtMost(moduleW * 0.26f)
-        val restartX = moduleX + moduleW - pad - restartHitW
+        val targetRot = targetGravityIconRotation(session.gravityDirection)
+        val dt = Gdx.graphics.deltaTime.coerceAtMost(0.05f)
+        gravityIconRotationDeg = BottomHudLayout.lerpAngleDeg(
+            gravityIconRotationDeg, targetRot, 1f - exp(-dt * 10f)
+        )
 
-        val leftStripEnd = moduleX + 76f * s
-        val innerRight = restartX - 8f * s
-        val maxPod = (innerRight - leftStripEnd - 10f * s).coerceAtLeast(88f * s)
-        val levelPodW = min(min(200f * s, moduleW * 0.38f), maxPod)
-        val levelPodX = leftStripEnd + (innerRight - leftStripEnd - levelPodW) / 2f
-        val capH = (barH - 12f * s).coerceAtLeast(20f * s)
-        val capY = barBottom + (barH - capH) / 2f
+        val hitPad = max(6f * ctx.uiScale, (ctx.minTouchPx - m.iconSize) * 0.5f).coerceAtLeast(4f * d)
+        val restartHit = m.iconSize + 2f * hitPad
+        buttonBounds[HudButton.RESTART] = Rectangle(
+            m.restartAnchor.x - restartHit * 0.5f,
+            m.restartAnchor.y - restartHit * 0.5f,
+            restartHit,
+            restartHit
+        )
 
-        sr.projectionMatrix = matrix
-        sr.begin(ShapeRenderer.ShapeType.Filled)
-
-        renderCommandStripBase(moduleX, barBottom, moduleW, barH, s, accentTowardTop = true, breath = breath)
-
-        sr.color = Color(1f, 1f, 1f, 0.04f + 0.02f * breath)
-        sr.rect(moduleX + moduleW * 0.32f - 0.5f * s, barBottom + barH * 0.14f, max(1f, s * 0.75f), barH * 0.72f)
-        sr.rect(restartX - 0.5f * s, barBottom + barH * 0.14f, max(1f, s * 0.75f), barH * 0.72f)
-
-        sr.color = Color(0.055f, 0.04f, 0.12f, 0.78f)
-        sr.rect(levelPodX, capY, levelPodW, capH)
-        sr.color = Color(NeonTheme.HUD_RIM_PURPLE.r, NeonTheme.HUD_RIM_PURPLE.g, NeonTheme.HUD_RIM_PURPLE.b, 0.22f + 0.1f * breath)
-        sr.rect(levelPodX, capY, levelPodW, max(2f, 2f * s))
-        sr.color = Color(NeonTheme.HUD_GLOW_PURPLE_SOFT.r, NeonTheme.HUD_GLOW_PURPLE_SOFT.g, NeonTheme.HUD_GLOW_PURPLE_SOFT.b, 0.2f)
-        sr.rect(levelPodX, capY + capH - max(2.5f, 2.8f * s), levelPodW, max(2.5f, 2.8f * s))
-
-        val restartVisW = min(50f * s, restartHitW * 0.72f)
-        val restartVisH = capH * 0.78f
-        val restartVisX = restartX + (restartHitW - restartVisW) / 2f
-        val restartVisY = capY + (capH - restartVisH) / 2f
-        sr.color = Color(0.045f, 0.045f, 0.09f, 0.75f)
-        sr.rect(restartVisX, restartVisY, restartVisW, restartVisH)
-        sr.color = Color(NeonTheme.HUD_RIM_PURPLE.r, NeonTheme.HUD_RIM_PURPLE.g, NeonTheme.HUD_RIM_PURPLE.b, 0.14f)
-        sr.rect(restartVisX, restartVisY + restartVisH - max(1.2f, 1.4f * s), restartVisW, max(1.2f, 1.4f * s))
-
-        val wx = moduleX + pad + 2f * s
-        val globeCx = wx + 10f * s
-        val globeCy = capY + capH / 2f
-        val globeR = 7f * s
-        sr.color = Color(NeonTheme.HUD_RIM_PURPLE.r, NeonTheme.HUD_RIM_PURPLE.g, NeonTheme.HUD_RIM_PURPLE.b, 0.45f)
-        sr.circle(globeCx, globeCy, globeR + 1f, 12)
-        sr.color = Color(0.04f, 0.045f, 0.1f, 1f)
-        sr.circle(globeCx, globeCy, globeR, 12)
-
-        sr.end()
-
-        buttonBounds[HudButton.RESTART] = Rectangle(restartX, barBottom, restartHitW, barH)
+        val hudLabelTint = NeonTheme.HUD_RIM_CYAN.cpy().lerp(NeonTheme.HUD_TEXT_PRIMARY, 0.42f).apply { a = 0.9f }
 
         batch.projectionMatrix = matrix
         batch.begin()
 
-        val u = ctx.uiScale.coerceIn(0.92f, 1.2f)
+        bottomHudPanelTexture?.let { tex ->
+            batch.setColor(1f, 1f, 1f, 1f)
+            batch.draw(tex, m.hudRect.x, m.hudRect.y, m.hudRect.width, m.hudRect.height)
+        }
 
-        val worldPadLeft = wx + 22f * s
-        smallFont.color = NeonTheme.HUD_TEXT_MUTED
-        smallFont.data.setScale(u * 0.98f)
-        val worldTag = "WORLD"
-        layout.setText(smallFont, worldTag)
-        smallFont.draw(batch, worldTag, worldPadLeft, capY + capH * 0.66f)
+        smallFont.color = hudLabelTint
+        smallFont.data.setScale(m.labelFontScale)
+        layout.setText(smallFont, "WORLD")
+        smallFont.draw(
+            batch, "WORLD",
+            snapHudPx(m.worldAnchor.x - layout.width * 0.5f),
+            snapHudPx(m.worldLabelBaselineY)
+        )
 
-        labelFont.data.setScale(u * 1.08f)
-        labelFont.color = Color(NeonTheme.HUD_TEXT_PRIMARY.r, NeonTheme.HUD_TEXT_PRIMARY.g, NeonTheme.HUD_TEXT_PRIMARY.b, 0.92f)
+        valueFont.data.setScale(m.valueFontScale * 0.92f)
+        valueFont.color = Color(NeonTheme.HUD_TEXT_PRIMARY.r, NeonTheme.HUD_TEXT_PRIMARY.g, NeonTheme.HUD_TEXT_PRIMARY.b, 0.95f)
         val worldNum = info.worldNumber.toString()
-        layout.setText(labelFont, worldNum)
-        labelFont.draw(batch, worldNum, worldPadLeft, capY + capH * 0.38f)
+        layout.setText(valueFont, worldNum)
+        valueFont.draw(
+            batch, worldNum,
+            snapHudPx(m.worldAnchor.x - layout.width * 0.5f),
+            snapHudPx(m.worldValueBaselineY)
+        )
 
-        titleFont.data.setScale(u * 1.28f)
+        smallFont.color = hudLabelTint
+        smallFont.data.setScale(m.labelFontScale)
+        layout.setText(smallFont, "LEVEL")
+        smallFont.draw(
+            batch, "LEVEL",
+            snapHudPx(m.levelAnchor.x - layout.width * 0.5f),
+            snapHudPx(m.levelLabelBaselineY)
+        )
+
+        valueFont.data.setScale(m.valueFontScale * 0.92f)
+        valueFont.color = NeonTheme.HUD_MISSION.cpy().lerp(NeonTheme.HUD_RIM_CYAN, 0.12f + 0.08f * breath)
         val lvlNum = "%02d".format(info.levelNumber)
-        titleFont.color = NeonTheme.HUD_MISSION.cpy().lerp(NeonTheme.HUD_RIM_CYAN, 0.12f + 0.08f * breath)
-        layout.setText(titleFont, lvlNum)
-        titleFont.draw(batch, lvlNum, levelPodX + (levelPodW - layout.width) / 2f, capY + capH * 0.72f)
+        layout.setText(valueFont, lvlNum)
+        valueFont.draw(
+            batch, lvlNum,
+            snapHudPx(m.levelAnchor.x - layout.width * 0.5f),
+            snapHudPx(m.levelNumberBaselineY)
+        )
 
-        applyFontScales(ctx.uiScale)
-        smallFont.color = NeonTheme.HUD_TEXT_MUTED
-        smallFont.data.setScale(u * 0.96f)
-        val lvLbl = "LEVEL"
-        layout.setText(smallFont, lvLbl)
-        smallFont.draw(batch, lvLbl, levelPodX + (levelPodW - layout.width) / 2f, capY + capH * 0.38f)
-
-        restartTexture?.let { tex ->
-            val ih = restartVisH * 0.52f
-            val iw = min(ih * (tex.width.toFloat() / tex.height.toFloat()), restartVisW * 0.62f)
-            val ix = restartVisX + (restartVisW - iw) / 2f
-            val iy = restartVisY + (restartVisH - ih) / 2f
-            batch.setColor(1f, 1f, 1f, 0.72f)
-            batch.draw(tex, ix, iy, iw, ih)
+        gravityDirectionTexture?.let { tex ->
+            val sz = m.iconSize
+            val half = sz * 0.5f
+            val cx = m.gravityAnchor.x
+            val cy = m.gravityAnchor.y
+            batch.setColor(1f, 1f, 1f, 0.94f)
+            batch.draw(
+                tex,
+                cx - half, cy - half,
+                half, half,
+                sz, sz,
+                1f, 1f,
+                gravityIconRotationDeg,
+                0, 0, tex.width, tex.height,
+                false, false
+            )
             batch.setColor(1f, 1f, 1f, 1f)
         }
+
+        restartTexture?.let { tex ->
+            val ih = m.iconSize
+            val iw = min(ih * (tex.width.toFloat() / tex.height.toFloat()), m.hudRect.width * 0.12f)
+            val ix = m.restartAnchor.x - iw * 0.5f
+            val iy = m.restartAnchor.y - ih * 0.5f
+            batch.draw(tex, ix, iy, iw, ih)
+        }
+
+        applyFontScales(ctx.uiScale)
 
         batch.end()
     }
@@ -638,7 +768,11 @@ class HudRenderer {
         bigTitleFont.data.setScale(ou * 1.22f)
         bigTitleFont.color = NeonTheme.UI_TITLE
         layout.setText(bigTitleFont, "PAUSED")
-        bigTitleFont.draw(batch, "PAUSED", (w - layout.width) / 2f, h / 2f + btnH + gap * 3f)
+        bigTitleFont.draw(
+            batch, "PAUSED",
+            snapHudPx((w - layout.width) / 2f),
+            snapHudPx(h / 2f + btnH + gap * 3f)
+        )
         batch.end()
     }
 
@@ -665,7 +799,11 @@ class HudRenderer {
         bigTitleFont.data.setScale(ou * 1.22f)
         bigTitleFont.color = Color(1f, 0.15f, 0.3f, 1f)
         layout.setText(bigTitleFont, "GAME OVER")
-        bigTitleFont.draw(batch, "GAME OVER", (w - layout.width) / 2f, h / 2f + btnH + gap * 2.6f)
+        bigTitleFont.draw(
+            batch, "GAME OVER",
+            snapHudPx((w - layout.width) / 2f),
+            snapHudPx(h / 2f + btnH + gap * 2.6f)
+        )
         batch.end()
     }
 
@@ -693,17 +831,29 @@ class HudRenderer {
 
         bigTitleFont.color = NeonTheme.GOAL_CORE
         layout.setText(bigTitleFont, "LEVEL COMPLETE!")
-        bigTitleFont.draw(batch, "LEVEL COMPLETE!", (w - layout.width) / 2f, h / 2f + btnH + gap * 3.2f)
+        bigTitleFont.draw(
+            batch, "LEVEL COMPLETE!",
+            snapHudPx((w - layout.width) / 2f),
+            snapHudPx(h / 2f + btnH + gap * 3.2f)
+        )
 
         labelFont.data.setScale(ou * 1.14f)
         labelFont.color = NeonTheme.UI_TEXT
         val timeText = "TIME  ${"%.2f".format(session.timerSec)}S"
         layout.setText(labelFont, timeText)
-        labelFont.draw(batch, timeText, (w - layout.width) / 2f, h / 2f + gap * 2.2f)
+        labelFont.draw(
+            batch, timeText,
+            snapHudPx((w - layout.width) / 2f),
+            snapHudPx(h / 2f + gap * 2.2f)
+        )
 
         val swipeText = "SWIPES  ${session.swipeCount}"
         layout.setText(labelFont, swipeText)
-        labelFont.draw(batch, swipeText, (w - layout.width) / 2f, h / 2f + gap * 1.35f)
+        labelFont.draw(
+            batch, swipeText,
+            snapHudPx((w - layout.width) / 2f),
+            snapHudPx(h / 2f + gap * 1.35f)
+        )
 
         batch.end()
     }
@@ -735,9 +885,39 @@ class HudRenderer {
         btnFont.data.setScale(u * 1.14f)
         btnFont.color = NeonTheme.UI_TEXT
         layout.setText(btnFont, label)
-        btnFont.draw(batch, label, x + (w - layout.width) / 2f, y + h / 2f + layout.height / 2f)
+        btnFont.draw(
+            batch, label,
+            snapHudPx(x + (w - layout.width) / 2f),
+            snapHudPx(y + h / 2f + layout.height / 2f)
+        )
         batch.end()
     }
+
+    /**
+     * HUD icons (restart, gravity) often ship with a flat black matte. RGBA with real alpha loads as-is;
+     * otherwise copy to RGBA8888 and key near-black so the panel shows through.
+     */
+    private fun loadKeyedHudIconTexture(path: String, blackKeyThreshold: Int): Texture? = runCatching {
+        val file = Gdx.files.internal(path)
+        if (!file.exists()) return null
+        val src = Pixmap(file)
+        if (src.format == Pixmap.Format.RGBA8888 && pixmapHasMeaningfulAlpha(src)) {
+            Texture(src).apply {
+                setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
+            }.also { src.dispose() }
+        } else {
+            val w = src.width
+            val h = src.height
+            val rgba = Pixmap(w, h, Pixmap.Format.RGBA8888)
+            rgba.setBlending(Pixmap.Blending.SourceOver)
+            rgba.drawPixmap(src, 0, 0)
+            src.dispose()
+            applyBlackKeyToPixmap(rgba, blackKeyThreshold)
+            Texture(rgba).apply {
+                setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
+            }.also { rgba.dispose() }
+        }
+    }.getOrNull()
 
     /**
      * Top HUD bar is often shipped as JPEG or opaque PNG: "empty" regions are black with no alpha.
@@ -816,20 +996,28 @@ class HudRenderer {
         labelFont.dispose()
         smallFont.dispose()
         bigTitleFont.dispose()
-        btnFont.dispose()
+        valueFont.dispose()
         restartTexture?.dispose()
+        bottomHudPanelTexture?.dispose()
+        gravityDirectionTexture?.dispose()
         topHudBgTexture?.dispose()
         pauseButtonTexture?.dispose()
     }
 
     companion object {
         private const val TAG = "HudRenderer"
+        /** Static cuts from League Orbitron; required on Android (variable TTF is unreliable with FreeType). */
+        private const val ORBITRON_STATIC_MEDIUM = "fonts/orbitron_medium.ttf"
+        private const val ORBITRON_STATIC_BOLD = "fonts/orbitron_bold.ttf"
         private const val ORBITRON_VARIABLE = "fonts/Orbitron-VariableFont_wght.ttf"
         /**
          * Channels ≤ this (0–255) become fully transparent after RGBA conversion.
          * Too high eats into dark metal; too low leaves black fringes on JPEG exports.
          */
         private const val TOP_HUD_BG_BLACK_KEY_THRESHOLD = 9
+        /** Matte black around restart / gravity icon art; avoid eating dark non-black UI detail. */
+        private const val RESTART_BLACK_KEY_THRESHOLD = 14
+        private const val GRAVITY_ICON_BLACK_KEY_THRESHOLD = 14
         private val ORBITRON_EXTRA_CHARS = "·•…\u25CF\u25CB\u25C6\u25C7█"
     }
 }

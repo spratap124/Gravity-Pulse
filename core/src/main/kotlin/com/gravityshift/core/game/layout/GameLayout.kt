@@ -1,5 +1,6 @@
 package com.gravityshift.core.game.layout
 
+import com.badlogic.gdx.math.Rectangle
 import com.gravityshift.core.game.config.SafeInsets
 import kotlin.math.max
 import kotlin.math.min
@@ -29,6 +30,7 @@ data class HudLayoutContext(
     val safeTop: Float,
     val safeBottom: Float,
     val topBarHeightPx: Float,
+    /** Height of the bottom HUD art panel (aspect derived from [BottomHudLayout] texture). */
     val bottomBarHeightPx: Float,
     val uiScale: Float,
     val minTouchPx: Float,
@@ -43,7 +45,9 @@ data class HudLayoutContext(
     /** GL y of bottom edge of bottom HUD bar. */
     val bottomHudRectBottomY: Float,
     /** min(screenW, screenH) in dp; portrait phones ~360. */
-    val smallestWidthDp: Float
+    val smallestWidthDp: Float,
+    /** Screen-space layout for bottom cyberpunk panel and anchors. */
+    val bottomHudMetrics: BottomHudMetrics
 )
 
 object GameLayout {
@@ -59,13 +63,9 @@ object GameLayout {
     const val HORIZONTAL_GUTTER_FRAC_TABLET = 0.022f
 
     const val TOP_HUD_DP = 40f
-    const val BOTTOM_HUD_DP = 36f
 
     /** Target ~7–9% of screen height for top command bar (clamped against dp). */
     const val TOP_HUD_SCREEN_FRAC = 0.082f
-
-    /** Target ~6–8% for bottom control deck. */
-    const val BOTTOM_HUD_SCREEN_FRAC = 0.068f
 
     const val UI_SCALE_REF_SMALL_SIDE_DP = 400f
 
@@ -138,10 +138,6 @@ object GameLayout {
             TOP_HUD_DP * d * uiScale * 0.9f,
             min(92f * d * uiScale, sh * 0.095f)
         )
-        val bottomBar = (sh * BOTTOM_HUD_SCREEN_FRAC).coerceIn(
-            BOTTOM_HUD_DP * d * uiScale * 0.9f,
-            min(82f * d * uiScale, sh * 0.085f)
-        )
         val minTouch = 48f * d
 
         val topReserve = max(sh * TOP_BREATHING_FRAC, safe.top)
@@ -149,9 +145,8 @@ object GameLayout {
         val contentTopMax = sh - topReserve
         val availableH = (contentTopMax - bottomReserve).coerceAtLeast(64f)
 
-        val gap = (8f * d * uiScale).coerceIn(6f, 15f)
-        val innerBand = (availableH - topBar - bottomBar - 2f * gap).coerceAtLeast(32f)
-        val constrainedInnerH = constrainArenaBandHeightPx(innerBand, d)
+        val topArenaGap = (8f * d * uiScale).coerceIn(6f, 15f)
+        val bottomFrameGap = (sh * 0.0175f).coerceIn(4f * d, min(32f * d, sh * 0.025f))
 
         val gutterFrac = horizontalGutterFrac(tablet)
         val gutter = sw * gutterFrac
@@ -166,38 +161,57 @@ object GameLayout {
         val worldH = worldHeight.coerceAtLeast(0.01f)
         val worldAspect = (worldW / worldH).coerceAtLeast(1e-4f)
 
-        val scaleFit = min(arenaW / worldW, constrainedInnerH / worldH)
-        val relax = viewportDensityRelax(tablet, longShortRatio)
-        val scale = (scaleFit * relax).coerceAtMost(scaleFit).coerceAtLeast(1e-4f)
+        val bottomHudAspect = BottomHudLayout.textureAspectHeightOverWidth()
+        /** Bottom art spans full horizontal band (same width as top HUD), height from texture aspect. */
+        val bottomHudH = usableW * bottomHudAspect
 
-        var vpW = worldW * scale
-        var vpH = worldH * scale
+        var vpW = 0f
+        var vpH = 0f
+        var constrainedInnerH: Float
 
-        fun clampWidth() {
-            if (vpW > usableW + 0.5f) {
-                vpW = usableW
-                vpH = vpW / worldAspect
+        repeat(3) {
+            val innerBand =
+                (availableH - topBar - bottomHudH - bottomFrameGap - topArenaGap).coerceAtLeast(32f)
+            constrainedInnerH = constrainArenaBandHeightPx(innerBand, d)
+
+            val scaleFit = min(arenaW / worldW, constrainedInnerH / worldH)
+            val relax = viewportDensityRelax(tablet, longShortRatio)
+            val scale = (scaleFit * relax).coerceAtMost(scaleFit).coerceAtLeast(1e-4f)
+
+            vpW = worldW * scale
+            vpH = worldH * scale
+
+            fun clampWidth() {
+                if (vpW > usableW + 0.5f) {
+                    vpW = usableW
+                    vpH = vpW / worldAspect
+                }
             }
-        }
-        fun clampHeight() {
-            if (vpH > constrainedInnerH + 0.5f) {
-                vpH = constrainedInnerH
-                vpW = vpH * worldAspect
+            fun clampHeight() {
+                if (vpH > constrainedInnerH + 0.5f) {
+                    vpH = constrainedInnerH
+                    vpW = vpH * worldAspect
+                }
             }
+            clampWidth()
+            clampHeight()
+            clampWidth()
         }
-        clampWidth()
-        clampHeight()
-        clampWidth()
 
         val vpX = marginLeft + (usableW - vpW) / 2f
 
-        val stackH = bottomBar + gap + vpH + gap + topBar
+        val stackH = bottomHudH + bottomFrameGap + vpH + topArenaGap + topBar
         val verticalPad = ((availableH - stackH).coerceAtLeast(0f)) * 0.5f
 
         val bottomHudBottomY = bottomReserve + verticalPad
-        val arenaBottomY = bottomHudBottomY + bottomBar + gap
+        val arenaBottomY = bottomHudBottomY + bottomHudH + bottomFrameGap
         val vpY = arenaBottomY
-        val topHudBottomY = arenaBottomY + vpH + gap
+        val topHudBottomY = arenaBottomY + vpH + topArenaGap
+
+        val panelW = usableW
+        val panelX = marginLeft
+        val hudPanelRect = Rectangle(panelX, bottomHudBottomY, panelW, bottomHudH)
+        val bottomHudMetrics = BottomHudLayout.computeMetrics(hudPanelRect, d, uiScale)
 
         val hudCtx = HudLayoutContext(
             screenWidth = sw,
@@ -207,7 +221,7 @@ object GameLayout {
             safeTop = safe.top,
             safeBottom = safe.bottom,
             topBarHeightPx = topBar,
-            bottomBarHeightPx = bottomBar,
+            bottomBarHeightPx = bottomHudH,
             uiScale = uiScale,
             minTouchPx = minTouch,
             moduleContentX = vpX,
@@ -216,7 +230,8 @@ object GameLayout {
             topBarContentW = usableW,
             topHudRectBottomY = topHudBottomY,
             bottomHudRectBottomY = bottomHudBottomY,
-            smallestWidthDp = smallestWidthDp
+            smallestWidthDp = smallestWidthDp,
+            bottomHudMetrics = bottomHudMetrics
         )
 
         val layout = GameplayLayout(

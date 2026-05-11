@@ -7,6 +7,7 @@ import com.gravityshift.core.game.entities.BouncePadEntity
 import com.gravityshift.core.game.entities.GravityChangerEntity
 import com.gravityshift.core.game.entities.MovingPlatformEntity
 import com.gravityshift.core.game.entities.PlatformEntity
+import com.gravityshift.core.game.entities.GoalEntity
 import com.gravityshift.core.game.entities.SpikeEntity
 import com.gravityshift.core.game.haptics.HapticsProvider
 import com.gravityshift.core.game.haptics.NoOpHapticsProvider
@@ -35,6 +36,7 @@ class GravityShiftGame(
         BouncePadEntity.loadTexture()
         MovingPlatformEntity.loadTexture()
         SpikeEntity.loadTexture()
+        GoalEntity.loadTexture()
 
         setScreen(SplashScreen(this))
     }
@@ -67,5 +69,6 @@ class GravityShiftGame(
         BouncePadEntity.disposeTexture()
         MovingPlatformEntity.disposeTexture()
         SpikeEntity.disposeTexture()
+        GoalEntity.disposeTexture()
     }
 }
