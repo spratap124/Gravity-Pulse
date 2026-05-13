@@ -1,4 +1,4 @@
-package com.gravityshift.android
+package com.kiwigamez.grvitypulse
 
 import android.content.Context
 import android.os.Build

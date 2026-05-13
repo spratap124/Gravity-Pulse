@@ -6,11 +6,11 @@ plugins {
 val natives by configurations.creating
 
 android {
-    namespace = "com.gravityshift.android"
+    namespace = "com.kiwigamez.grvitypulse"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.gravityshift.android"
+        applicationId = "com.kiwigamez.grvitypulse"
         minSdk = 26
         targetSdk = 35
         versionCode = 1

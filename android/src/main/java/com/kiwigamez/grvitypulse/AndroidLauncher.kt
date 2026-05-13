@@ -1,4 +1,4 @@
-package com.gravityshift.android
+package com.kiwigamez.grvitypulse
 
 import android.os.Build
 import android.os.Bundle
@@ -10,7 +10,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.badlogic.gdx.backends.android.AndroidApplication
 import com.badlogic.gdx.backends.android.AndroidApplicationConfiguration
-import com.gravityshift.android.BuildConfig
+import com.kiwigamez.grvitypulse.BuildConfig
 import com.gravityshift.core.GravityShiftGame
 
 class AndroidLauncher : AndroidApplication() {
