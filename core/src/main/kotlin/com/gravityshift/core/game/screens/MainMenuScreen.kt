@@ -87,7 +87,7 @@ class MainMenuScreen(private val game: GravityShiftGame) : ScreenAdapter() {
         batch.begin()
 
         titleFont.color = Color(0.2f, 0.8f, 1f, 1f)
-        val title = "Gravity Pulse"
+        val title = "Gravity Funn"
         layout.setText(titleFont, title)
         titleFont.draw(batch, title, (w - layout.width) / 2f, centerY + safeH * 0.12f)
 
