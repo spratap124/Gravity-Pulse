@@ -4,9 +4,12 @@ import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.ScreenAdapter
 import com.badlogic.gdx.graphics.Color
 import com.badlogic.gdx.graphics.GL20
+import com.badlogic.gdx.graphics.Texture
 import com.badlogic.gdx.graphics.g2d.BitmapFont
 import com.badlogic.gdx.graphics.g2d.GlyphLayout
 import com.badlogic.gdx.graphics.g2d.SpriteBatch
+import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator
+import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator.FreeTypeFontParameter
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer
 import com.badlogic.gdx.math.Matrix4
 import com.gravityshift.core.GravityShiftGame
@@ -16,8 +19,24 @@ class SplashScreen(private val game: GravityShiftGame) : ScreenAdapter() {
 
     private val batch = SpriteBatch()
     private val shapeRenderer = ShapeRenderer()
-    private val titleFont = BitmapFont().apply { data.setScale(4f) }
-    private val subtitleFont = BitmapFont().apply { data.setScale(1.8f) }
+    private val titleFont: BitmapFont = run {
+        val gen = FreeTypeFontGenerator(Gdx.files.internal("fonts/orbitron_bold.ttf"))
+        val param = FreeTypeFontParameter().apply {
+            size = (Gdx.graphics.height * 0.065f).toInt().coerceIn(40, 130)
+            minFilter = Texture.TextureFilter.Linear
+            magFilter = Texture.TextureFilter.Linear
+        }
+        gen.generateFont(param).also { gen.dispose() }
+    }
+    private val subtitleFont: BitmapFont = run {
+        val gen = FreeTypeFontGenerator(Gdx.files.internal("fonts/orbitron_medium.ttf"))
+        val param = FreeTypeFontParameter().apply {
+            size = (Gdx.graphics.height * 0.035f).toInt().coerceIn(22, 60)
+            minFilter = Texture.TextureFilter.Linear
+            magFilter = Texture.TextureFilter.Linear
+        }
+        gen.generateFont(param).also { gen.dispose() }
+    }
     private val layout = GlyphLayout()
     private var elapsed = 0f
 

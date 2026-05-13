@@ -78,7 +78,11 @@ class SpikeEntity(
 
     override fun renderSprites(batch: SpriteBatch) {
         val tex = if (variant == 0) twoSpikeTexture else threeSpikeTexture
-        tex?.let { batch.draw(it, x, y, width, height) }
+        tex?.let {
+            val vw = width * VISUAL_SCALE
+            val vh = height * VISUAL_SCALE
+            batch.draw(it, x - (vw - width) / 2f, y, vw, vh)
+        }
     }
 
     private fun resetFireParticle(p: FireParticle) {
@@ -93,6 +97,7 @@ class SpikeEntity(
 
     companion object {
         private const val FIRE_PARTICLE_COUNT = 14
+        private const val VISUAL_SCALE = 1.5f
 
         /** Pixels at or below this RGB (0–255) become fully transparent (matte black / JPEG background). */
         private const val BLACK_KEY_CUTOFF = 12
