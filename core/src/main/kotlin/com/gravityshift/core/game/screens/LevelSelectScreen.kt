@@ -5,16 +5,36 @@ import com.badlogic.gdx.InputAdapter
 import com.badlogic.gdx.ScreenAdapter
 import com.badlogic.gdx.graphics.Color
 import com.badlogic.gdx.graphics.GL20
+import com.badlogic.gdx.graphics.Texture
 import com.badlogic.gdx.graphics.g2d.BitmapFont
 import com.badlogic.gdx.graphics.g2d.GlyphLayout
 import com.badlogic.gdx.graphics.g2d.SpriteBatch
+import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer
 import com.badlogic.gdx.math.Matrix4
 import com.badlogic.gdx.math.Rectangle
 import com.gravityshift.core.GravityShiftGame
 import com.gravityshift.core.game.persistence.SaveManager
 import com.gravityshift.core.game.rendering.NeonTheme
+import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.sin
+
+private enum class TileState { LOCKED, UNLOCKED, COMPLETED, PERFECT, CURRENT }
+
+private data class LevelTile(
+    val number: Int,
+    val levelId: String,
+    val state: TileState,
+    val stars: Int,
+    val bestTimeSec: Float
+) {
+    fun bestTimeFormatted(): String {
+        if (bestTimeSec >= Float.MAX_VALUE / 2f) return ""
+        val s = bestTimeSec.toInt()
+        return "%02d:%02d".format(s / 60, s % 60)
+    }
+}
 
 class LevelSelectScreen(
     private val game: GravityShiftGame,
@@ -22,245 +42,485 @@ class LevelSelectScreen(
     private val totalLevels: Int
 ) : ScreenAdapter() {
 
-    private val batch = SpriteBatch()
-    private val shapeRenderer = ShapeRenderer().apply { setAutoShapeType(true) }
-    private val titleFont = BitmapFont().apply { data.setScale(3f) }
-    private val numFont = BitmapFont().apply { data.setScale(2.5f) }
-    private val starFont = BitmapFont().apply { data.setScale(1.5f) }
+    private val batch  = SpriteBatch()
+    private val sr     = ShapeRenderer()
     private val layout = GlyphLayout()
+    private var t      = 0f
 
-    private val cellBounds = mutableListOf<Pair<Rectangle, Int>>()
-    private val backBounds = Rectangle()
+    private fun mkFont(path: String, frac: Float, min: Int, max: Int): BitmapFont {
+        val gen = FreeTypeFontGenerator(Gdx.files.internal(path))
+        val p   = FreeTypeFontGenerator.FreeTypeFontParameter().apply {
+            size       = (Gdx.graphics.height * frac).toInt().coerceIn(min, max)
+            characters = FreeTypeFontGenerator.DEFAULT_CHARS + "★☆·"
+            minFilter  = Texture.TextureFilter.Linear
+            magFilter  = Texture.TextureFilter.Linear
+        }
+        return gen.generateFont(p).also { gen.dispose() }
+    }
 
-    private var scrollY = 0f
-    private var scrollVelocity = 0f
-    private var maxScroll = 0f
-    private var lastTouchY = 0f
+    private val titleFont = mkFont("fonts/orbitron_bold.ttf",   0.028f, 16, 48)
+    private val numFont   = mkFont("fonts/orbitron_bold.ttf",   0.024f, 14, 40)
+    private val labelFont = mkFont("fonts/orbitron_medium.ttf", 0.016f, 10, 24)
+    private val starFont  = mkFont("fonts/orbitron_medium.ttf", 0.016f, 10, 22)
+    private val tinyFont  = mkFont("fonts/orbitron_medium.ttf", 0.012f,  8, 16)
+
+    // Background stars
+    private val N_STARS = 80
+    private val stX   = FloatArray(N_STARS) { Math.random().toFloat() }
+    private val stY   = FloatArray(N_STARS) { Math.random().toFloat() }
+    private val stR   = FloatArray(N_STARS) { 0.5f + Math.random().toFloat() * 1.5f }
+    private val stPh  = FloatArray(N_STARS) { Math.random().toFloat() * TWO_PI }
+    private val stSpd = FloatArray(N_STARS) { 0.3f + Math.random().toFloat() * 1.8f }
+
+    // Scroll
+    private var scrollY     = 0f
+    private var scrollVel   = 0f
+    private var maxScroll   = 0f
+    private var lastTouchY  = 0f
     private var touchStartY = 0f
-    private var isDragging = false
-    private var hasActiveTouchDown = false
-    private var elapsed = 0f
+    private var isDragging  = false
+    private var hasTouchDown = false
+
+    private val backRect   = Rectangle()
+    private val cellBounds = mutableListOf<Pair<Rectangle, LevelTile>>()
+    private var levels     = listOf<LevelTile>()
 
     private val inputHandler = object : InputAdapter() {
-        override fun touchDown(screenX: Int, screenY: Int, pointer: Int, button: Int): Boolean {
-            lastTouchY = screenY.toFloat()
-            touchStartY = screenY.toFloat()
-            scrollVelocity = 0f
-            isDragging = false
-            hasActiveTouchDown = true
+        override fun touchDown(sx: Int, sy: Int, p: Int, b: Int): Boolean {
+            lastTouchY = sy.toFloat(); touchStartY = sy.toFloat()
+            scrollVel = 0f; isDragging = false; hasTouchDown = true
             return true
         }
-
-        override fun touchDragged(screenX: Int, screenY: Int, pointer: Int): Boolean {
-            val dy = screenY.toFloat() - lastTouchY
-            if (!isDragging && kotlin.math.abs(screenY.toFloat() - touchStartY) > 20f) {
-                isDragging = true
-            }
-            if (isDragging) {
-                scrollY = (scrollY + dy).coerceIn(0f, maxScroll)
-                scrollVelocity = dy
-            }
-            lastTouchY = screenY.toFloat()
-            return true
+        override fun touchDragged(sx: Int, sy: Int, p: Int): Boolean {
+            val dy = sy.toFloat() - lastTouchY
+            if (!isDragging && abs(sy.toFloat() - touchStartY) > 18f) isDragging = true
+            if (isDragging) { scrollY = (scrollY + dy).coerceIn(0f, maxScroll); scrollVel = dy }
+            lastTouchY = sy.toFloat(); return true
         }
-
-        override fun touchUp(screenX: Int, screenY: Int, pointer: Int, button: Int): Boolean {
-            if (hasActiveTouchDown && !isDragging) {
-                handleTap(screenX.toFloat(), screenY.toFloat())
-            }
-            hasActiveTouchDown = false
-            return true
+        override fun touchUp(sx: Int, sy: Int, p: Int, b: Int): Boolean {
+            if (hasTouchDown && !isDragging) handleTap(sx.toFloat(), sy.toFloat())
+            hasTouchDown = false; return true
         }
     }
 
-    private fun handleTap(screenX: Float, screenY: Float) {
-        val y = Gdx.graphics.height - screenY
-        if (backBounds.contains(screenX, y)) {
-            game.showMainMenu()
-            return
-        }
-        val effectiveUnlocked = if (game.debugMode) totalLevels else saveManager.highestUnlockedLevel
-        for ((rect, levelNum) in cellBounds) {
-            if (rect.contains(screenX, y) && levelNum <= effectiveUnlocked) {
-                game.startLevel("level_%03d".format(levelNum))
-                return
+    private fun handleTap(sx: Float, sy: Float) {
+        val y = Gdx.graphics.height - sy
+        if (backRect.contains(sx, y)) { game.showMainMenu(); return }
+        for ((rect, tile) in cellBounds) {
+            if (rect.contains(sx, y) && tile.state != TileState.LOCKED) {
+                game.startLevel(tile.levelId); return
             }
         }
     }
 
     override fun show() {
         Gdx.input.inputProcessor = inputHandler
+        levels = buildLevels()
+    }
+
+    private fun buildLevels(): List<LevelTile> {
+        val highest = if (game.debugMode) totalLevels else saveManager.highestUnlockedLevel
+        return (1..totalLevels).map { n ->
+            val id    = "level_%03d".format(n)
+            val stars = saveManager.getStars(id)
+            val time  = saveManager.getBestTime(id)
+            val state = when {
+                n > highest  -> TileState.LOCKED
+                n == highest -> TileState.CURRENT
+                stars == 3   -> TileState.PERFECT
+                stars > 0    -> TileState.COMPLETED
+                else         -> TileState.UNLOCKED
+            }
+            LevelTile(n, id, state, stars, time)
+        }
     }
 
     override fun render(delta: Float) {
-        elapsed += delta
+        t += delta
 
         if (!isDragging) {
-            scrollVelocity *= 0.92f
-            scrollY = (scrollY + scrollVelocity).coerceIn(0f, maxScroll)
-            if (kotlin.math.abs(scrollVelocity) < 0.5f) scrollVelocity = 0f
+            scrollVel *= 0.91f
+            scrollY = (scrollY + scrollVel).coerceIn(0f, maxScroll)
+            if (abs(scrollVel) < 0.4f) scrollVel = 0f
         }
 
-        val w = Gdx.graphics.width.toFloat()
-        val h = Gdx.graphics.height.toFloat()
-        val insets = game.safeInsets
-        val safeTop = insets.top
-        val safeBottom = insets.bottom
-        val safeLeft = insets.left
-        val safeRight = insets.right
+        val w    = Gdx.graphics.width.toFloat()
+        val h    = Gdx.graphics.height.toFloat()
+        val sTop = game.safeInsets.top
+        val sBot = game.safeInsets.bottom
+        val mat  = Matrix4().setToOrtho2D(0f, 0f, w, h)
+        val bg   = NeonTheme.BG_DARK
 
-        val matrix = Matrix4().setToOrtho2D(0f, 0f, w, h)
-
-        val bg = NeonTheme.BG_DARK
         Gdx.gl.glClearColor(bg.r, bg.g, bg.b, 1f)
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT)
         Gdx.gl.glEnable(GL20.GL_BLEND)
         Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA)
 
+        // Fixed zone heights (proportional to screen height)
+        val topBarH  = (h * 0.072f).coerceIn(44f, 80f)
+        val bannerH  = (h * 0.044f).coerceIn(28f, 52f)
+        val botHudH  = (h * 0.066f).coerceIn(40f, 72f)
+        val topBarY  = h - sTop - topBarH
+        val bannerY  = topBarY - bannerH
+        val botHudY  = sBot
+        val gridTop  = bannerY
+        val gridBot  = botHudY + botHudH
+
+        // Grid layout
+        val cols   = 3
+        val padH   = w * 0.026f
+        val gap    = w * 0.020f
+        val cellSz = (w - padH * 2f - gap * (cols - 1)) / cols
+        val rows   = (totalLevels + cols - 1) / cols
+        maxScroll  = ((rows * (cellSz + gap)) - (gridTop - gridBot) + gap).coerceAtLeast(0f)
+        scrollY    = scrollY.coerceIn(0f, maxScroll)
+
+        sr.projectionMatrix = mat
+        sr.begin(ShapeRenderer.ShapeType.Filled)
+
+        drawBackground(w, h)
+
+        // ── Tile shapes ─────────────────────────────────────────────────────────
         cellBounds.clear()
-
-        val cols = 3
-        val margin = 40f
-        val contentLeft = margin + safeLeft
-        val contentRight = w - margin - safeRight
-        val contentWidth = contentRight - contentLeft
-        val gap = 16f
-        val cellSize = (contentWidth - gap * (cols - 1)) / cols
-        val headerHeight = 120f + safeTop
-        val gridTop = h - headerHeight - 20f
-
-        val rows = (totalLevels + cols - 1) / cols
-        val totalGridHeight = rows * (cellSize + gap)
-        val visibleHeight = h - headerHeight - safeBottom - 20f
-        maxScroll = (totalGridHeight - visibleHeight).coerceAtLeast(0f)
-        scrollY = scrollY.coerceIn(0f, maxScroll)
-
-        val unlocked = if (game.debugMode) totalLevels else saveManager.highestUnlockedLevel
-
-        val backX = contentLeft
-        val backY = h - safeTop - 60f
-        backBounds.set(backX, backY, 120f, 50f)
-
-        shapeRenderer.projectionMatrix = matrix
-        shapeRenderer.begin(ShapeRenderer.ShapeType.Filled)
-
-        // Background grid
-        val gridAlpha = 0.04f + 0.015f * sin(elapsed.toDouble() * 0.6).toFloat()
-        shapeRenderer.color = Color(0.08f, 0.2f, 0.4f, gridAlpha)
-        var gx = 0f
-        while (gx <= w) {
-            shapeRenderer.rectLine(gx, 0f, gx, h, 1f)
-            gx += 50f
+        for (tile in levels) {
+            val col = (tile.number - 1) % cols
+            val row = (tile.number - 1) / cols
+            val tx  = padH + col * (cellSz + gap)
+            val ty  = gridTop - (row + 1) * (cellSz + gap) + gap + scrollY
+            if (ty + cellSz < gridBot || ty > gridTop) continue
+            cellBounds.add(Rectangle(tx, ty, cellSz, cellSz) to tile)
+            drawTileShape(tx, ty, cellSz, tile)
         }
-        var gy = 0f
-        while (gy <= h) {
-            shapeRenderer.rectLine(0f, gy, w, gy, 1f)
-            gy += 50f
-        }
+
+        // ── Fixed overlay bars ──────────────────────────────────────────────────
+        // Top bar
+        sr.color = Color(0.012f, 0.032f, 0.072f, 0.97f)
+        sr.rect(0f, topBarY, w, topBarH + sTop)
+        sr.color = Color(0f, 0.96f, 1f, 0.09f)
+        sr.rect(0f, topBarY - 1.2f, w, 1.2f)
+
+        // World banner
+        sr.color = Color(0f, 0.96f, 1f, 0.035f)
+        sr.rect(0f, bannerY, w, bannerH)
+        sr.color = Color(0f, 0.96f, 1f, 0.08f)
+        sr.rect(0f, bannerY - 1f, w, 1f)
+
+        // Bottom HUD
+        sr.color = Color(bg.r, bg.g * 1.4f, bg.b * 1.6f, 0.97f)
+        sr.rect(0f, sBot, w, botHudH)
+        sr.color = Color(0f, 0.96f, 1f, 0.10f)
+        sr.rect(0f, sBot + botHudH - 1f, w, 1.2f)
+        sr.color = Color(0f, 0.96f, 1f, 0.08f)
+        sr.rect(w / 3f - 0.6f,      sBot + botHudH * 0.14f, 1.2f, botHudH * 0.72f)
+        sr.rect(2f * w / 3f - 0.6f, sBot + botHudH * 0.14f, 1.2f, botHudH * 0.72f)
 
         // Back button
-        shapeRenderer.color = Color(NeonTheme.UI_BUTTON_MUTED.r, NeonTheme.UI_BUTTON_MUTED.g, NeonTheme.UI_BUTTON_MUTED.b, 0.9f)
-        shapeRenderer.rect(backX, backY, 120f, 50f)
-        shapeRenderer.color = Color(0.1f, 0.5f, 0.7f, 0.6f)
-        shapeRenderer.rect(backX, backY, 120f, 2f)
-        shapeRenderer.rect(backX, backY + 48f, 120f, 2f)
+        val btnW = (w * 0.20f).coerceIn(52f, 110f)
+        val btnH = (topBarH * 0.52f).coerceIn(20f, 36f)
+        val bx   = w * 0.038f
+        val by   = topBarY + topBarH / 2f - btnH / 2f
+        sr.color = Color(0f, 0.96f, 1f, 0.12f)
+        sr.rect(bx, by, btnW, btnH)
+        sr.color = Color(0f, 0.96f, 1f, 0.40f)
+        drawBorder(bx, by, btnW, btnH, 1f)
+        backRect.set(bx, by, btnW, btnH)
 
-        // Level cells
-        for (i in 1..totalLevels) {
-            val col = (i - 1) % cols
-            val row = (i - 1) / cols
-            val x = contentLeft + col * (cellSize + gap)
-            val y = gridTop - row * (cellSize + gap) + scrollY
-
-            if (y + cellSize < safeBottom || y > h - safeTop) continue
-
-            val rect = Rectangle(x, y, cellSize, cellSize)
-            cellBounds.add(rect to i)
-
-            val isUnlocked = i <= unlocked
-            if (isUnlocked) {
-                // Neon glow border
-                val edgePulse = 0.7f + 0.3f * sin((elapsed * 2f + i * 0.3f).toDouble()).toFloat()
-                shapeRenderer.color = Color(0f, 0.6f, 0.9f, 0.15f * edgePulse)
-                shapeRenderer.rect(x - 3f, y - 3f, cellSize + 6f, cellSize + 6f)
-
-                // Edge
-                shapeRenderer.color = Color(0.1f, 0.5f, 0.8f, 0.8f * edgePulse)
-                shapeRenderer.rect(x, y, cellSize, cellSize)
-
-                // Fill
-                shapeRenderer.color = Color(0.04f, 0.08f, 0.16f, 1f)
-                shapeRenderer.rect(x + 3f, y + 3f, cellSize - 6f, cellSize - 6f)
-            } else {
-                shapeRenderer.color = Color(0.06f, 0.06f, 0.1f, 0.7f)
-                shapeRenderer.rect(x, y, cellSize, cellSize)
-
-                // Lock indicator — dimmed border
-                shapeRenderer.color = Color(0.15f, 0.15f, 0.25f, 0.4f)
-                shapeRenderer.rect(x, y, cellSize, 2f)
-                shapeRenderer.rect(x, y + cellSize - 2f, cellSize, 2f)
-                shapeRenderer.rect(x, y, 2f, cellSize)
-                shapeRenderer.rect(x + cellSize - 2f, y, 2f, cellSize)
+        // World pips
+        val pipR = (topBarH * 0.20f).coerceIn(8f, 16f)
+        val pipGap = pipR * 0.65f
+        var px = w - w * 0.04f - (3 * pipR * 2 + 2 * pipGap)
+        for (i in 0..2) {
+            val pcx = px + pipR; val pcy = topBarY + topBarH / 2f
+            val active = i == 0
+            sr.color = if (active) Color(0f, 0.96f, 1f, 0.85f) else Color(0f, 0.96f, 1f, 0.28f)
+            sr.circle(pcx, pcy, pipR, 24)
+            sr.color = Color(0.012f, 0.032f, 0.072f, 1f)
+            sr.circle(pcx, pcy, pipR - 1.2f, 24)
+            if (active) {
+                sr.color = Color(0f, 0.96f, 1f, 0.18f)
+                sr.circle(pcx, pcy, pipR - 1.2f, 24)
             }
+            px += pipR * 2 + pipGap
         }
 
-        shapeRenderer.end()
+        sr.end()
 
-        batch.projectionMatrix = matrix
+        // ── Text pass ───────────────────────────────────────────────────────────
+        batch.projectionMatrix = mat
         batch.begin()
 
-        titleFont.color = NeonTheme.UI_TITLE
-        val title = "Select Level"
-        layout.setText(titleFont, title)
-        titleFont.draw(batch, title, (w - layout.width) / 2f, h - safeTop - 20f)
-
-        numFont.color = NeonTheme.UI_TEXT
-        layout.setText(numFont, "< Back")
-        numFont.draw(batch, "< Back", backX + 10f, backY + 38f)
-
-        for ((rect, levelNum) in cellBounds) {
-            if (rect.y + rect.height < safeBottom || rect.y > h - safeTop) continue
-
-            val isUnlocked = levelNum <= unlocked
-            numFont.color = if (isUnlocked) NeonTheme.UI_TEXT else Color(0.2f, 0.2f, 0.35f, 0.5f)
-            val num = "$levelNum"
-            layout.setText(numFont, num)
-            numFont.draw(batch, num,
-                rect.x + (rect.width - layout.width) / 2f,
-                rect.y + rect.height / 2f + layout.height / 2f + 10f)
-
-            if (isUnlocked) {
-                val levelId = "level_%03d".format(levelNum)
-                val stars = saveManager.getStars(levelId)
-                if (stars > 0) {
-                    val starText = "\u2605".repeat(stars) + "\u2606".repeat(3 - stars)
-                    starFont.color = NeonTheme.UI_STAR
-                    layout.setText(starFont, starText)
-                    starFont.draw(batch, starText,
-                        rect.x + (rect.width - layout.width) / 2f,
-                        rect.y + rect.height * 0.25f)
-                }
-            }
-        }
-
-        if (game.debugMode) {
-            starFont.color = Color(1f, 0.3f, 0.3f, 0.9f)
-            starFont.draw(batch, "DEBUG MODE - All levels unlocked",
-                contentLeft, h - safeTop - 80f)
-        }
+        drawTopBarText(w, sTop, topBarY, topBarH, bx, by, btnW, btnH, pipR, pipGap)
+        drawBannerText(w, bannerY, bannerH)
+        drawTileText(gridBot, gridTop)
+        drawBottomHud(w, sBot, botHudH)
 
         batch.end()
     }
 
-    override fun hide() {
-        Gdx.input.inputProcessor = null
+    // ── Background ───────────────────────────────────────────────────────────────
+    private fun drawBackground(w: Float, h: Float) {
+        for (i in 0 until N_STARS) {
+            val tw = (sin((t * stSpd[i] + stPh[i]).toDouble()).toFloat() + 1f) / 2f
+            sr.color = Color(0.5f, 0.82f, 1f, 0.07f + 0.40f * tw)
+            sr.circle(stX[i] * w, stY[i] * h, stR[i], 6)
+        }
+        sr.color = NeonTheme.GRID_PRIMARY
+        val gsx = w / 9f; val gox = (t * 5f) % gsx
+        var gx = gox - gsx; while (gx <= w) { sr.rect(gx, 0f, 0.6f, h); gx += gsx }
+        val gsy = h / 18f; val goy = (t * 3f) % gsy
+        var gy = goy - gsy; while (gy <= h) { sr.rect(0f, gy, w, 0.6f); gy += gsy }
+        for (r in 8 downTo 1) {
+            sr.color = Color(0f, 0.36f, 0.58f, 0.005f * r)
+            sr.circle(w * 0.5f, h * 0.32f, w * 0.55f * r / 8f, 32)
+        }
+        for (r in 6 downTo 1) {
+            sr.color = Color(0.30f, 0f, 0.50f, 0.004f * r)
+            sr.circle(w * 0.80f, h * 0.68f, w * 0.38f * r / 6f, 28)
+        }
+        val bg = NeonTheme.BG_DARK
+        for (s in 1..4) {
+            sr.color = Color(bg.r, bg.g, bg.b, 0.08f * s)
+            val sw = w * 0.05f * s
+            sr.rect(0f, 0f, sw, h); sr.rect(w - sw, 0f, sw, h)
+        }
     }
+
+    // ── Tile shape (ShapeRenderer) ───────────────────────────────────────────────
+    private fun drawTileShape(x: Float, y: Float, sz: Float, tile: LevelTile) {
+        when (tile.state) {
+            TileState.LOCKED -> {
+                sr.color = Color(0.014f, 0.028f, 0.046f, 1f)
+                sr.rect(x, y, sz, sz)
+                sr.color = Color(1f, 1f, 1f, 0.05f)
+                drawBorder(x, y, sz, sz, 1.2f)
+            }
+            TileState.UNLOCKED -> {
+                sr.color = Color(0.014f, 0.044f, 0.072f, 1f)
+                sr.rect(x, y, sz, sz)
+                sr.color = Color(0f, 0.96f, 1f, 0.26f)
+                drawBorder(x, y, sz, sz, 1.4f)
+                drawCorner(x, y, sz, Color(0f, 0.96f, 1f, 0.52f))
+            }
+            TileState.COMPLETED -> {
+                sr.color = Color(0.016f, 0.050f, 0.080f, 1f)
+                sr.rect(x, y, sz, sz)
+                sr.color = Color(0f, 0.96f, 1f, 0.42f)
+                drawBorder(x, y, sz, sz, 1.5f)
+                drawCorner(x, y, sz, Color(0f, 0.96f, 1f, 0.55f))
+            }
+            TileState.PERFECT -> {
+                sr.color = Color(0.014f, 0.048f, 0.028f, 1f)
+                sr.rect(x, y, sz, sz)
+                sr.color = Color(0f, 1f, 0.53f, 0.38f)
+                drawBorder(x, y, sz, sz, 1.5f)
+                drawCorner(x, y, sz, Color(0f, 1f, 0.53f, 0.55f))
+            }
+            TileState.CURRENT -> {
+                val pa = 0.16f + 0.12f * sin(t.toDouble() * PI).toFloat()
+                sr.color = Color(0f, 0.96f, 1f, pa)
+                sr.rect(x - 4f, y - 4f, sz + 8f, sz + 8f)
+                sr.color = Color(0.018f, 0.060f, 0.090f, 1f)
+                sr.rect(x, y, sz, sz)
+                val ba = 0.68f + 0.28f * sin(t.toDouble() * PI).toFloat()
+                sr.color = Color(0f, 0.96f, 1f, ba)
+                drawBorder(x, y, sz, sz, 1.8f)
+                drawCorner(x, y, sz, Color(0f, 0.96f, 1f, 0.88f))
+                // NEXT badge bg
+                val bw = sz * 0.38f; val bh = sz * 0.16f
+                val nbx = x + sz - bw - sz * 0.06f; val nby = y + sz - bh - sz * 0.06f
+                sr.color = Color(0f, 0.96f, 1f, 0.10f)
+                sr.rect(nbx, nby, bw, bh)
+                sr.color = Color(0f, 0.96f, 1f, 0.32f)
+                drawBorder(nbx, nby, bw, bh, 0.8f)
+            }
+        }
+    }
+
+    private fun drawBorder(x: Float, y: Float, w: Float, h: Float, th: Float) {
+        sr.rect(x, y, w, th); sr.rect(x, y + h - th, w, th)
+        sr.rect(x, y, th, h); sr.rect(x + w - th, y, th, h)
+    }
+
+    private fun drawCorner(x: Float, y: Float, sz: Float, color: Color) {
+        val arm = sz * 0.22f; val th = (sz * 0.032f).coerceAtLeast(1.5f)
+        sr.color = color
+        // Top-left L bracket
+        sr.rect(x, y + sz - arm, arm, th)
+        sr.rect(x, y + sz - arm, th, arm)
+    }
+
+    // ── Top bar text ─────────────────────────────────────────────────────────────
+    private fun drawTopBarText(
+        w: Float, @Suppress("UNUSED_PARAMETER") sTop: Float, topBarY: Float, topBarH: Float,
+        bx: Float, by: Float, btnW: Float, btnH: Float,
+        pipR: Float, pipGap: Float
+    ) {
+        val cx     = w / 2f
+        val barMid = topBarY + topBarH / 2f
+
+        tinyFont.color = Color(0f, 0.96f, 1f, 0.42f)
+        drawCentered(tinyFont, "// NAVIGATION", cx, barMid + tinyFont.lineHeight * 0.90f)
+
+        titleFont.color = Color(0.90f, 0.96f, 1f, 1f)
+        drawCentered(titleFont, "SELECT LEVEL", cx, barMid + tinyFont.lineHeight * 0.05f)
+
+        labelFont.color = Color(0f, 0.96f, 1f, 0.95f)
+        drawCentered(labelFont, "< BACK", bx + btnW / 2f, by + btnH / 2f + labelFont.capHeight / 2f)
+
+        var px = w - w * 0.04f - (3 * pipR * 2 + 2 * pipGap)
+        for (i in 0..2) {
+            val pcx = px + pipR
+            tinyFont.color = if (i == 0) Color(0f, 0.96f, 1f, 1f) else Color(0f, 0.96f, 1f, 0.34f)
+            drawCentered(tinyFont, "W${i + 1}", pcx, topBarY + topBarH / 2f + tinyFont.capHeight / 2f)
+            px += pipR * 2 + pipGap
+        }
+    }
+
+    // ── Banner text ──────────────────────────────────────────────────────────────
+    private fun drawBannerText(w: Float, bannerY: Float, bannerH: Float) {
+        val highest = if (game.debugMode) totalLevels else saveManager.highestUnlockedLevel
+        val cleared = (highest - 1).coerceIn(0, totalLevels)
+        val ty = bannerY + bannerH / 2f + labelFont.capHeight / 2f
+
+        // Measure full string to centre it
+        val full = "WORLD 1 — SECTOR ALPHA   $cleared / $totalLevels CLEARED"
+        layout.setText(labelFont, full)
+        var x = w / 2f - layout.width / 2f
+
+        labelFont.color = Color(0f, 0.96f, 1f, 0.44f)
+        labelFont.draw(batch, "WORLD 1 — ", x, ty); x += measure(labelFont, "WORLD 1 — ")
+
+        labelFont.color = Color(0f, 0.96f, 1f, 1f)
+        labelFont.draw(batch, "SECTOR ALPHA", x, ty); x += measure(labelFont, "SECTOR ALPHA")
+
+        // Blinking dot
+        val dotPulse = 0.4f + 0.6f * ((sin(t.toDouble() * TWO_PI / 2.0).toFloat() + 1f) / 2f)
+        tinyFont.color = Color(0f, 0.96f, 1f, dotPulse)
+        tinyFont.draw(batch, "  ·  ", x, ty); x += measure(tinyFont, "  ·  ")
+
+        labelFont.color = Color(0f, 0.96f, 1f, 0.44f)
+        labelFont.draw(batch, "$cleared / $totalLevels CLEARED", x, ty)
+    }
+
+    // ── Tile text ────────────────────────────────────────────────────────────────
+    private fun drawTileText(gridBot: Float, gridTop: Float) {
+        for ((rect, tile) in cellBounds) {
+            if (rect.y + rect.height < gridBot || rect.y > gridTop) continue
+            val cx = rect.x + rect.width / 2f
+            val cy = rect.y + rect.height / 2f
+            val sz = rect.width
+
+            when (tile.state) {
+                TileState.LOCKED -> {
+                    numFont.color = Color(1f, 1f, 1f, 0.14f)
+                    drawCentered(numFont, "%02d".format(tile.number), cx, cy + numFont.capHeight / 2f)
+                }
+                TileState.UNLOCKED -> {
+                    numFont.color = Color(0.80f, 0.90f, 1f, 0.88f)
+                    drawCentered(numFont, "%02d".format(tile.number), cx, cy + sz * 0.10f + numFont.capHeight / 2f)
+                    drawStars(cx, cy - sz * 0.20f, 0, TileState.UNLOCKED)
+                }
+                TileState.COMPLETED -> {
+                    numFont.color = Color(0f, 0.96f, 1f, 0.92f)
+                    drawCentered(numFont, "%02d".format(tile.number), cx, cy + sz * 0.14f + numFont.capHeight / 2f)
+                    drawStars(cx, cy - sz * 0.08f, tile.stars, TileState.COMPLETED)
+                    if (tile.bestTimeSec < Float.MAX_VALUE / 2f) {
+                        tinyFont.color = Color(0f, 0.96f, 1f, 0.40f)
+                        drawCentered(tinyFont, tile.bestTimeFormatted(), cx, cy - sz * 0.30f + tinyFont.capHeight / 2f)
+                    }
+                }
+                TileState.PERFECT -> {
+                    numFont.color = Color(0f, 1f, 0.53f, 0.92f)
+                    drawCentered(numFont, "%02d".format(tile.number), cx, cy + sz * 0.14f + numFont.capHeight / 2f)
+                    drawStars(cx, cy - sz * 0.08f, 3, TileState.PERFECT)
+                    if (tile.bestTimeSec < Float.MAX_VALUE / 2f) {
+                        tinyFont.color = Color(0f, 1f, 0.53f, 0.40f)
+                        drawCentered(tinyFont, tile.bestTimeFormatted(), cx, cy - sz * 0.30f + tinyFont.capHeight / 2f)
+                    }
+                }
+                TileState.CURRENT -> {
+                    val pulse = 0.82f + 0.18f * sin(t.toDouble() * PI).toFloat()
+                    numFont.color = Color(1f, 1f, 1f, pulse)
+                    drawCentered(numFont, "%02d".format(tile.number), cx, cy + sz * 0.10f + numFont.capHeight / 2f)
+                    drawStars(cx, cy - sz * 0.20f, 0, TileState.CURRENT)
+                    val bw = sz * 0.38f; val bh = sz * 0.16f
+                    val nbx = rect.x + sz - bw - sz * 0.06f
+                    val nby = rect.y + sz - bh - sz * 0.06f
+                    tinyFont.color = Color(0f, 0.96f, 1f, 0.95f)
+                    drawCentered(tinyFont, "NEXT", nbx + bw / 2f, nby + bh / 2f + tinyFont.capHeight / 2f)
+                }
+            }
+        }
+    }
+
+    private fun drawStars(cx: Float, cy: Float, earned: Int, state: TileState) {
+        val starW = measure(starFont, "★")
+        val gap   = starW * 1.15f
+        val startX = cx - gap
+        for (i in 0..2) {
+            val filled = i < earned
+            starFont.color = when {
+                filled && state == TileState.PERFECT -> Color(0f, 1f, 0.53f, 0.95f)
+                filled -> Color(1f, 0.84f, 0.10f, 0.95f)
+                else   -> Color(1f, 1f, 1f, 0.18f)
+            }
+            drawCentered(starFont, "★", startX + i * gap, cy + starFont.capHeight / 2f)
+        }
+    }
+
+    // ── Bottom HUD text ──────────────────────────────────────────────────────────
+    private fun drawBottomHud(w: Float, sBot: Float, botHudH: Float) {
+        val highest   = if (game.debugMode) totalLevels else saveManager.highestUnlockedLevel
+        val cleared   = (highest - 1).coerceIn(0, totalLevels)
+        val totalSt   = (1..totalLevels).sumOf { saveManager.getStars("level_%03d".format(it)) }
+        val bestTimeSec = (1..totalLevels)
+            .map { saveManager.getBestTime("level_%03d".format(it)) }
+            .filter { it < Float.MAX_VALUE / 2f }
+            .minOrNull()
+
+        val bestStr = if (bestTimeSec != null) {
+            val s = bestTimeSec.toInt(); "%02d:%02d".format(s / 60, s % 60)
+        } else "--:--"
+
+        val hudMidY = sBot + botHudH * 0.52f
+        val items = listOf(
+            "CLEARED"  to "%02d/%d".format(cleared, totalLevels),
+            "STARS"    to "★ $totalSt/${totalLevels * 3}",
+            "BEST RUN" to bestStr
+        )
+        items.forEachIndexed { idx, (label, value) ->
+            val scx = w / 3f * idx + w / 6f
+            tinyFont.color = Color(0f, 0.96f, 1f, 0.36f)
+            drawCentered(tinyFont, label, scx, hudMidY + tinyFont.lineHeight * 0.58f)
+            labelFont.color = if (label == "STARS") Color(1f, 0.84f, 0.10f, 0.90f)
+                              else Color(0f, 0.96f, 1f, 0.85f)
+            drawCentered(labelFont, value, scx, hudMidY - tinyFont.lineHeight * 0.04f)
+        }
+    }
+
+    // ── Helpers ──────────────────────────────────────────────────────────────────
+    private fun drawCentered(font: BitmapFont, text: String, cx: Float, y: Float) {
+        layout.setText(font, text)
+        font.draw(batch, text, cx - layout.width / 2f, y)
+    }
+
+    private fun measure(font: BitmapFont, text: String): Float {
+        layout.setText(font, text); return layout.width
+    }
+
+    override fun hide()    { Gdx.input.inputProcessor = null }
 
     override fun dispose() {
         batch.dispose()
-        shapeRenderer.dispose()
+        sr.dispose()
         titleFont.dispose()
         numFont.dispose()
+        labelFont.dispose()
         starFont.dispose()
+        tinyFont.dispose()
+    }
+
+    companion object {
+        private val TWO_PI = (2.0 * PI).toFloat()
     }
 }
