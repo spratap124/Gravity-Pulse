@@ -13,8 +13,8 @@ android {
         applicationId = "com.kiwigamez.grvitypulse"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.1.2"
+        versionCode = 4
+        versionName = "0.1.3"
         // Google sample App ID for development. Replace in release with your real App ID from AdMob.
         manifestPlaceholders["admobAppId"] = "ca-app-pub-3940256099942544~3347511713"
     }

@@ -53,9 +53,17 @@ class SplashScreen(private val game: GravityShiftGame) : ScreenAdapter() {
         Gdx.gl.glEnable(GL20.GL_BLEND)
         Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA)
 
+        // ── Layout anchors (font-metric aware so every screen size looks right) ──
+        // Title sits just above centre; subtitle follows below with a font-sized gap
+        val titleY    = h * 0.50f + titleFont.capHeight * 0.5f
+        val gap       = (titleFont.capHeight * 0.6f).coerceAtLeast(24f)
+        val subtitleY = titleY - titleFont.capHeight - gap
+        // Ball floats above the title block
+        val ballBaseY = titleY + titleFont.capHeight + (h * 0.07f).coerceAtLeast(40f)
+        val ballY     = ballBaseY + sin(elapsed.toDouble() * 2.0).toFloat() * 30f
+
         shapeRenderer.projectionMatrix = matrix
         shapeRenderer.begin(ShapeRenderer.ShapeType.Filled)
-        val ballY = h / 2f + 120f + sin(elapsed.toDouble() * 2.0).toFloat() * 30f
         val pulse = 0.7f + 0.3f * sin(elapsed.toDouble() * 3.0).toFloat()
         shapeRenderer.color = Color(0.2f * pulse, 0.7f * pulse, 1f * pulse, 0.4f)
         shapeRenderer.circle(w / 2f, ballY, 60f, 32)
@@ -71,13 +79,13 @@ class SplashScreen(private val game: GravityShiftGame) : ScreenAdapter() {
         titleFont.color = Color(0.2f, 0.8f, 1f, 1f)
         val title = "Gravity Funn"
         layout.setText(titleFont, title)
-        titleFont.draw(batch, title, (w - layout.width) / 2f, h / 2f + 10f)
+        titleFont.draw(batch, title, (w - layout.width) / 2f, titleY)
 
         val fadeIn = (elapsed - 0.5f).coerceIn(0f, 1f)
         subtitleFont.color = Color(0.6f, 0.6f, 0.7f, fadeIn)
         val subtitle = "Tap to start"
         layout.setText(subtitleFont, subtitle)
-        subtitleFont.draw(batch, subtitle, (w - layout.width) / 2f, h / 2f - 80f)
+        subtitleFont.draw(batch, subtitle, (w - layout.width) / 2f, subtitleY)
 
         batch.end()
 

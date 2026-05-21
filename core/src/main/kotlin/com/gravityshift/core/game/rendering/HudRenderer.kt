@@ -16,6 +16,7 @@ import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator.Hinting
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer
 import com.badlogic.gdx.math.Matrix4
 import com.badlogic.gdx.math.Rectangle
+import com.badlogic.gdx.utils.BufferUtils
 import com.gravityshift.core.game.config.SafeInsets
 import com.gravityshift.core.game.gravity.GravityDirection
 import com.gravityshift.core.game.layout.BottomHudLayout
@@ -23,6 +24,8 @@ import com.gravityshift.core.game.layout.GameLayout
 import com.gravityshift.core.game.layout.HudLayoutContext
 import com.gravityshift.core.game.state.GameSession
 import com.gravityshift.core.game.state.GameState
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
@@ -47,6 +50,8 @@ data class HudLevelInfo(
     val parSwipes: Int,
     val stars: Int
 )
+
+private data class TexFitRect(val ox: Float, val oy: Float, val dw: Float, val dh: Float)
 
 class HudRenderer {
 
@@ -95,6 +100,90 @@ class HudRenderer {
 
     private var gravityIconRotationDeg = 0f
 
+    /** Lazy-loaded fullscreen art (see [tryLoadBackdropTexture]); avoids GPU max-dimension uploads and ctor-time asset timing. */
+    private var lcTexLevelCompleteBg: Texture? = null
+    private var levelCompleteBackdropLoadAttempted = false
+
+    // ── Level-complete UI textures (null-safe: fall back to shapes if missing) ─
+    private fun lcTex(path: String): Texture? = runCatching {
+        Texture(Gdx.files.internal(path)).apply {
+            setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
+        }
+    }.getOrNull()
+
+    private fun levelCompleteBackdropTexture(): Texture? {
+        if (!levelCompleteBackdropLoadAttempted) {
+            levelCompleteBackdropLoadAttempted = true
+            lcTexLevelCompleteBg = tryLoadBackdropTexture(LEVEL_COMPLETE_BACKDROP)
+            if (lcTexLevelCompleteBg == null) {
+                Gdx.app.error(TAG, "Level complete backdrop missing or failed decode: $LEVEL_COMPLETE_BACKDROP")
+            }
+        }
+        return lcTexLevelCompleteBg
+    }
+
+    private fun gpuMaxTextureSize(): Int = runCatching {
+        val buf = BufferUtils.newIntBuffer(1)
+        Gdx.gl.glGetIntegerv(GL20.GL_MAX_TEXTURE_SIZE, buf)
+        val v = buf.get(0)
+        if (v in 512..16384) v else 4096
+    }.getOrDefault(4096)
+
+    /** Longest backdrop edge stays under GPU limit (and sane cap); avoids uploads that silently fail or crash. */
+    private fun backdropMaxEdgePx(): Int {
+        val headroom = (gpuMaxTextureSize() - 16).coerceAtLeast(512)
+        return min(LEVEL_COMPLETE_BACKDROP_CAP_PX, headroom).coerceAtLeast(256)
+    }
+
+    /**
+     * Fullscreen backdrop: decode Pixmap then optionally downsample before Texture upload — direct
+     * [Texture(internal)] can fail or no-op some tall PNGs depending on GLES limits.
+     */
+    private fun tryLoadBackdropTexture(internalPath: String): Texture? {
+        val fh = Gdx.files.internal(internalPath)
+        if (!fh.exists()) return null
+
+        val result = runCatching {
+            val original = Pixmap(fh)
+            val upload = scalePixmapToMaxEdge(original, backdropMaxEdgePx())
+            try {
+                Texture(upload).apply {
+                    setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
+                }
+            } finally {
+                upload.dispose()
+            }
+        }
+        result.onFailure { err -> Gdx.app.error(TAG, "Backdrop decode/upload failed: $internalPath", err) }
+        return result.getOrNull()
+    }
+
+    /** If the longest edge exceeds [maxEdgePx], allocates a scaled pixmap (caller must dispose returned pixmap). Disposes [src] when downsampling. */
+    private fun scalePixmapToMaxEdge(src: Pixmap, maxEdgePx: Int): Pixmap {
+        val cap = maxEdgePx.coerceAtLeast(64)
+        val w = src.width
+        val h = src.height
+        val longest = max(w.toFloat(), h.toFloat())
+        if (longest <= cap) return src
+
+        val scale = cap / longest
+        val nw = max(2, (w * scale).roundToInt())
+        val nh = max(2, (h * scale).roundToInt())
+        val dst = Pixmap(nw, nh, src.format)
+        dst.setFilter(Pixmap.Filter.BiLinear)
+        dst.blending = Pixmap.Blending.None
+        dst.drawPixmap(src, 0, 0, w, h, 0, 0, nw, nh)
+        src.dispose()
+        return dst
+    }
+
+    private val lcTexNextBtn    = lcTex("textures/btn_lc_next.png")
+    private val lcTexBackBtn    = lcTex("textures/btn_lc_back.png")
+    private val lcTexStatTime   = lcTex("textures/lc_stat_time.png")
+    private val lcTexStatSwipe  = lcTex("textures/lc_stat_swipes.png")
+    private val lcTexStarFilled = lcTex("textures/star_filled.png")
+    private val lcTexStarEmpty  = lcTex("textures/star_empty.png")
+
     private val buttonBounds = mutableMapOf<HudButton, Rectangle>()
     private var hudAnimTime = 0f
 
@@ -129,7 +218,7 @@ class HudRenderer {
             when (session.state) {
                 GameState.PAUSED -> renderPausedOverlay(matrix, ctx)
                 GameState.GAME_OVER -> renderGameOverOverlay(matrix, ctx)
-                GameState.LEVEL_COMPLETE -> renderLevelCompleteOverlay(matrix, session, ctx)
+                GameState.LEVEL_COMPLETE -> renderLevelCompleteOverlay(matrix, session, info, ctx)
                 else -> {}
             }
         } finally {
@@ -798,10 +887,43 @@ class HudRenderer {
         sr.end()
     }
 
+    /** [Float.coerceIn] requires min ≤ max; when touch minimums exceed the overlay width cap (dense screens), [Float.coerceIn] throws — enforce ordered bounds instead. */
+    private fun coerceTouch(value: Float, minBound: Float, maxBound: Float): Float =
+        value.coerceIn(min(minBound, maxBound), max(minBound, maxBound))
+
     private fun overlayButtonSize(ctx: HudLayoutContext): Pair<Float, Float> {
         val s = ctx.uiScale
-        val btnW = (268f * s).coerceIn(ctx.minTouchPx * 3f, 320f * s)
+        val btnW = coerceTouch(268f * s, ctx.minTouchPx * 3f, 320f * s)
         val btnH = max(52f * s, ctx.minTouchPx)
+        return btnW to btnH
+    }
+
+    /** Pause menu: capped aspect (~3.5:1 w:h) so buttons don’t stretch edge‑to‑edge on tablets. */
+    private fun pauseMenuButtonSize(ctx: HudLayoutContext): Pair<Float, Float> {
+        val s = ctx.uiScale.coerceIn(0.92f, 1.2f)
+        val sw = ctx.screenWidth
+        val btnH = max(62f * s, ctx.minTouchPx)
+        val idealW = btnH * 3.55f
+        val maxW = min(sw * 0.72f, 328f * s)
+        val btnW = coerceTouch(idealW, ctx.minTouchPx * 3f, maxW)
+        return btnW to btnH
+    }
+
+    /** Level-complete NEXT / BACK: narrower and shorter than [overlayButtonSize] (texture scaled to fit). */
+    private fun levelCompleteButtonSize(
+        ctx: HudLayoutContext,
+        maxWidth: Float,
+        verticalStretch: Float = 1f,
+    ): Pair<Float, Float> {
+        val (_, ovlH) = overlayButtonSize(ctx)
+        val s = ctx.uiScale
+        val vs = verticalStretch.coerceIn(1f, 1.42f)
+        val btnW = coerceTouch(maxWidth * 0.72f, ctx.minTouchPx * 4f, maxWidth * 0.82f)
+        val btnH = coerceTouch(
+            ovlH * 0.66f * vs,
+            ctx.minTouchPx * 0.92f * min(vs, 1.18f),
+            44f * s * vs,
+        )
         return btnW to btnH
     }
 
@@ -810,28 +932,47 @@ class HudRenderer {
         val h = ctx.screenHeight
         renderDimmedBackground(matrix, w, h)
 
-        val (btnW, btnH) = overlayButtonSize(ctx)
-        val cx = max(12f * ctx.uiScale, (w - btnW) / 2f - 36f * ctx.uiScale)
-        val gap = 18f * ctx.uiScale
+        val u = ctx.uiScale.coerceIn(0.92f, 1.2f)
+        val (btnW, btnH) = pauseMenuButtonSize(ctx)
+        val cx = (w - btnW) / 2f
 
-        val resumeY = h / 2f + gap
-        val backY = h / 2f - btnH - gap * 0.35f
+        val gapBtn = (34f * u).coerceIn(26f, 48f)
+        /** Extra air between “PAUSED” and RESUME (baseline sits above RESUME top by this gap + title metrics). */
+        val gapTitle = (76f * u).coerceIn(58f, 108f)
 
-        drawOverlayButton(matrix, cx, resumeY, btnW, btnH, "RESUME", HudButton.RESUME,
-            NeonTheme.UI_BUTTON_PRIMARY, NeonTheme.UI_BUTTON_ACCENT, ctx)
-        drawOverlayButton(matrix, cx, backY, btnW, btnH, "BACK TO MENU", HudButton.BACK_TO_MENU,
-            NeonTheme.UI_BUTTON_MUTED, Color(0.3f, 0.3f, 0.5f, 1f), ctx)
+        bigTitleFont.data.setScale(u * 1.02f)
+        bigTitleFont.color = NeonTheme.UI_TITLE
+        layout.setText(bigTitleFont, "PAUSED")
+        val pausedTitleW = layout.width
+        val titleH = layout.height
+
+        val stackH = btnH + gapBtn + btnH + gapTitle + titleH
+        val usableBot = ctx.safeBottom + 28f * u
+        val usableTop = h - ctx.safeTop - 28f * u
+        val midY = (usableBot + usableTop) / 2f
+
+        var backY = midY - stackH / 2f
+        backY = backY.coerceIn(usableBot, usableTop - stackH)
+        val resumeY = backY + btnH + gapBtn
+        val resumeTop = resumeY + btnH
+        val titleBaseline = resumeTop + gapTitle
+
+        // PLAY-style cyan chip / SETTINGS-style purple chip (same as main menu).
+        drawPauseCyberMenuButton(
+            matrix, cx, resumeY, btnW, btnH,
+            "RESUME", HudButton.RESUME, ctx, CyberMenuButton.Style.CYAN_PRIMARY,
+        )
+        drawPauseCyberMenuButton(
+            matrix, cx, backY, btnW, btnH,
+            "BACK TO MENU", HudButton.BACK_TO_MENU, ctx, CyberMenuButton.Style.PURPLE_SECONDARY,
+        )
 
         batch.projectionMatrix = matrix
         batch.begin()
-        val ou = ctx.uiScale.coerceIn(0.92f, 1.2f)
-        bigTitleFont.data.setScale(ou * 1.22f)
-        bigTitleFont.color = NeonTheme.UI_TITLE
-        layout.setText(bigTitleFont, "PAUSED")
         bigTitleFont.draw(
             batch, "PAUSED",
-            snapHudPx((w - layout.width) / 2f),
-            snapHudPx(h / 2f + btnH + gap * 3f)
+            snapHudPx((w - pausedTitleW) / 2f),
+            snapHudPx(titleBaseline),
         )
         batch.end()
     }
@@ -867,82 +1008,380 @@ class HudRenderer {
         batch.end()
     }
 
-    private fun renderLevelCompleteOverlay(matrix: Matrix4, session: GameSession, ctx: HudLayoutContext) {
-        val w = ctx.screenWidth
-        val h = ctx.screenHeight
-        renderDimmedBackground(matrix, w, h)
+    /** Draw a texture centred at (cx, cy) scaled to fit within (fitW × fitH). */
+    private fun drawTexCentered(tex: Texture, cx: Float, cy: Float, fitW: Float, fitH: Float, alpha: Float = 1f) {
+        val scaleX = fitW / tex.width;  val scaleY = fitH / tex.height
+        val scale  = min(scaleX, scaleY)
+        val dw = tex.width * scale;     val dh = tex.height * scale
+        batch.setColor(1f, 1f, 1f, alpha)
+        batch.draw(tex, cx - dw/2f, cy - dh/2f, dw, dh)
+        batch.setColor(1f, 1f, 1f, 1f)
+    }
 
-        val (btnW, btnH) = overlayButtonSize(ctx)
-        val cx = (w - btnW) / 2f
-        val gap = 16f * ctx.uiScale
+    /** Geometry for a texture uniformly scaled to fit inside [fitW]×[fitH]. */
+    private fun texFitInsideRect(tex: Texture, x: Float, y: Float, fitW: Float, fitH: Float): TexFitRect? {
+        val tw = tex.width.toFloat()
+        val th = tex.height.toFloat()
+        if (tw <= 0f || th <= 0f) return null
+        val scale = min(fitW / tw, fitH / th)
+        val dw = tw * scale
+        val dh = th * scale
+        val ox = x + (fitW - dw) * 0.5f
+        val oy = y + (fitH - dh) * 0.5f
+        return TexFitRect(ox, oy, dw, dh)
+    }
 
-        val nextY = h / 2f - gap * 0.6f
-        val backY = h / 2f - btnH - gap * 1.55f
+    /** Uniform scale inside rect; returns fitted quad for aligning overlays (e.g. stat numerals). */
+    private fun drawTexFitInside(tex: Texture, x: Float, y: Float, fitW: Float, fitH: Float, alpha: Float = 1f): TexFitRect? {
+        val fr = texFitInsideRect(tex, x, y, fitW, fitH) ?: return null
+        batch.setColor(1f, 1f, 1f, alpha)
+        batch.draw(tex, fr.ox, fr.oy, fr.dw, fr.dh)
+        batch.setColor(1f, 1f, 1f, 1f)
+        return fr
+    }
 
-        drawOverlayButton(matrix, cx, nextY, btnW, btnH, "NEXT LEVEL", HudButton.NEXT_LEVEL,
-            NeonTheme.UI_BUTTON_PRIMARY, NeonTheme.UI_BUTTON_ACCENT, ctx)
-        drawOverlayButton(matrix, cx, backY, btnW, btnH, "BACK TO MENU", HudButton.BACK_TO_MENU,
-            NeonTheme.UI_BUTTON_MUTED, Color(0.3f, 0.3f, 0.5f, 1f), ctx)
+    /** Draw a texture stretched to exactly (x, y, w, h). */
+    private fun drawTexRect(tex: Texture, x: Float, y: Float, w: Float, h: Float, alpha: Float = 1f) {
+        batch.setColor(1f, 1f, 1f, alpha)
+        batch.draw(tex, x, y, w, h)
+        batch.setColor(1f, 1f, 1f, 1f)
+    }
+
+    /** Scale texture uniformly to cover [viewW]×[viewH]; centered; may crop edges. */
+    private fun drawTexCover(tex: Texture, ox: Float, oy: Float, viewW: Float, viewH: Float, alpha: Float = 1f) {
+        val tw = tex.width.toFloat()
+        val th = tex.height.toFloat()
+        if (tw <= 0f || th <= 0f) return
+        val scale = max(viewW / tw, viewH / th)
+        val dw = tw * scale
+        val dh = th * scale
+        val x = ox + (viewW - dw) * 0.5f
+        val y = oy + (viewH - dh) * 0.5f
+        batch.setColor(1f, 1f, 1f, alpha)
+        batch.draw(tex, x, y, dw, dh)
+        batch.setColor(1f, 1f, 1f, 1f)
+    }
+
+    private fun renderLevelCompleteOverlay(
+        matrix: Matrix4, session: GameSession, info: HudLevelInfo, ctx: HudLayoutContext
+    ) {
+        val w       = ctx.screenWidth
+        val h       = ctx.screenHeight
+        val cx      = w / 2f
+        val u       = ctx.uiScale.coerceIn(0.85f, 1.30f)
+        val breathe = 0.70f + 0.30f * sin(hudAnimTime.toDouble() * 1.85).toFloat()
+        val CYAN    = NeonTheme.HUD_RIM_CYAN
+        val GREEN   = NeonTheme.GOAL_CORE
+
+        // Responsive bands: shortest-side dp / tall aspect drives cluster scale; safe insets honor notch + banner.
+        val shortPx = min(w, h).coerceAtLeast(1f)
+        val longPx = max(w, h)
+        val aspect = longPx / shortPx
+        val tallBoost = ((aspect - 1.72f) / 1.38f).coerceIn(0f, 1f)
+        val widthBoost = ((ctx.smallestWidthDp - 360f) / 320f).coerceIn(0f, 1f)
+        val lcStretch = (1f + 0.26f * tallBoost + 0.10f * widthBoost).coerceIn(1f, 1.32f)
+
+        val insetTop = ctx.safeTop + (14f * u).coerceIn(10f, 44f)
+        val insetBot = ctx.safeBottom + (14f * u).coerceIn(12f, 52f)
+        val bandH = (h - insetTop - insetBot).coerceAtLeast(220f)
+
+        // ── 1. Full-screen level-complete art + light dim ─────────────────────
+        val lcBgTex = levelCompleteBackdropTexture()
+        batch.projectionMatrix = matrix
+        batch.begin()
+        lcBgTex?.let { drawTexCover(it, 0f, 0f, w, h) }
+        batch.end()
+        sr.projectionMatrix = matrix
+        sr.begin(ShapeRenderer.ShapeType.Filled)
+        if (lcBgTex == null) {
+            // Backdrop absent or failed loads — thin dim keeps gameplay/menu colors visible vs near-opaque slate
+            sr.color = Color(0.035f, 0.045f, 0.09f, 0.72f)
+        } else {
+            sr.color = Color(0.02f, 0.02f, 0.08f, 0.22f)
+        }
+        sr.rect(0f, 0f, w, h)
+        sr.end()
+
+        // ── Layout (sizes derive from vertical band [bandH] so tall phones/tablets aren't stuck at tiny caps) ─
+        val gap = ((bandH * 0.026f).coerceIn(11f * u, 32f * u)) * min(lcStretch, 1.22f)
+        val maxPanelBucket = when {
+            ctx.smallestWidthDp >= 720f -> min(w * 0.93f, 700f)
+            ctx.smallestWidthDp >= 600f -> min(w * 0.92f, 620f)
+            ctx.smallestWidthDp >= 480f -> min(w * 0.90f, 560f)
+            else -> min(w * 0.88f, 520f)
+        }
+        val minPanel = max(248f, w * 0.80f)
+        val maxPanel = max(maxPanelBucket, minPanel)
+        val frameW = coerceTouch(w * 0.88f, minPanel, maxPanel)
+        val frameX = (w - frameW) / 2f
+        val bdrThick = (frameW * 0.015f).coerceIn(4f, 11f)
+        val padW = frameW * 0.055f
+        val innerW = frameW - padW * 2f
+        val (btnW, btnH) = levelCompleteButtonSize(ctx, innerW, lcStretch)
+        val bx = cx - btnW * 0.5f
+
+        val titleScaleMul = (1f + 0.14f * tallBoost + 0.06f * widthBoost).coerceIn(1f, 1.28f)
+        bigTitleFont.data.setScale(u * 1.18f * titleScaleMul)
+        layout.setText(bigTitleFont, "LEVEL"); val lineH = layout.height
+        val starHi = min(84f, bandH * 0.145f).coerceAtLeast(28f)
+        val starLo = max(22f, 26f + 10f * widthBoost).coerceAtMost(starHi)
+        val starSz = (bandH * 0.082f).coerceIn(starLo, starHi)
+        val statsHi = min(82f, bandH * 0.155f).coerceAtLeast(44f)
+        val statsLo = max(42f, bandH * 0.086f).coerceAtMost(statsHi)
+        val statsH = (btnH * 1.12f).coerceIn(statsLo, statsHi)
+        val footerHi = min(76f, bandH * 0.118f).coerceAtLeast(44f)
+        val footerLo = max(38f, bandH * 0.078f).coerceAtMost(footerHi)
+        val footerH = (bandH * 0.092f).coerceIn(footerLo, footerHi)
+        val padV = gap * (2.22f + 0.38f * tallBoost)
+
+        // Extra breathing room around the stat strip (pairs sit side‑by‑side; spacing is vertical vs stars / divider / buttons).
+        val gapStatsAbove = gap * (1.85f + 0.18f * tallBoost)
+        val gapStatsBelow = gap * (1.48f + 0.12f * tallBoost)
+
+        // Bottom → top relative to frame
+        val yBackBtn = padV
+        val yNextBtn = yBackBtn + btnH + gap * (1.12f + 0.06f * tallBoost)
+        val yDiv = yNextBtn + btnH + gap * (1.28f + 0.12f * tallBoost)
+        val yStats = yDiv + gapStatsBelow
+        val yStars = yStats + statsH + gapStatsAbove
+        val yTitle2  = yStars + starSz * 2.5f + gap * 1.1f
+        val yTitle1  = yTitle2 + lineH + gap * 0.28f
+        val frameH   = yTitle1 + lineH + padV * 1.5f
+
+        val footerGap = (12f * u).coerceIn(10f, 28f)
+        val frameYMin = insetBot + footerH + footerGap
+        val frameYMax = insetTop + bandH - frameH - footerGap
+        var frameY = insetTop + (bandH - frameH) / 2f
+        frameY = if (frameYMin <= frameYMax) {
+            frameY.coerceIn(frameYMin, frameYMax)
+        } else {
+            insetTop + ((bandH - frameH) / 2f).coerceAtLeast(0f)
+        }
+
+        val aBackBtn = frameY + yBackBtn
+        val aNextBtn = frameY + yNextBtn
+        val aDiv     = frameY + yDiv
+        val aStats   = frameY + yStats
+        val aStars   = frameY + yStars
+        val aTitle2  = frameY + yTitle2
+        val aTitle1  = frameY + yTitle1
+
+        buttonBounds[HudButton.NEXT_LEVEL]   = Rectangle(bx, aNextBtn, btnW, btnH)
+        buttonBounds[HudButton.BACK_TO_MENU] = Rectangle(bx, aBackBtn, btnW, btnH)
+
+        val starCount = when {
+            info.parSwipes <= 0                      -> 3
+            session.swipeCount <= info.parSwipes     -> 3
+            session.swipeCount <= info.parSwipes * 2 -> 2
+            else                                     -> 1
+        }
+
+        // ── 2. Stars (backdrop is fullscreen Level_complete.png) ─
+        val sCY = aStars + starSz
+
+        // Star textures
+        batch.projectionMatrix = matrix
+        batch.begin()
+        val starGap = starSz * 0.80f
+        val totStW  = 3f * starSz * 2f + 2f * starGap
+        var sX      = cx - totStW / 2f + starSz
+        val starD   = starSz * 2f   // diameter for draw
+        for (i in 0 until 3) {
+            val tex = if (i < starCount) lcTexStarFilled else lcTexStarEmpty
+            tex?.let { drawTexCentered(it, sX, sCY, starD, starD) }
+            sX += starSz * 2f + starGap
+        }
+        batch.end()
+
+        // ── 3. Divider with glow dot ──────────────────────────────────────────
+        sr.projectionMatrix = matrix
+        sr.begin(ShapeRenderer.ShapeType.Filled)
+        val divSegs = 14
+        val divHW   = frameW * 0.38f
+        for (i in 0 until divSegs) {
+            val frac = if (i < divSegs/2) i.toFloat()/(divSegs/2) else (divSegs-i).toFloat()/(divSegs/2)
+            sr.color = Color(CYAN.r, CYAN.g, CYAN.b, frac * 0.32f)
+            sr.rect(cx - divHW + i*(divHW*2f/divSegs), aDiv, divHW*2f/divSegs + 0.5f, 1.4f)
+        }
+        sr.color = Color(0.55f, 0.88f, 1f, 0.90f * breathe)
+        sr.circle(cx, aDiv + 0.7f, bdrThick * 1.0f, 12)
+        sr.end()
+
+        // ── 4. Texture + text pass ────────────────────────────────────────────
+        batch.projectionMatrix = matrix
+        batch.begin()
+
+        // Stat card textures (preserve aspect — lc_stat_* art is wide; avoid oval icons from horizontal stretch)
+        val statW = (frameW - padW*2f - gap) / 2f
+        val sx1   = frameX + padW
+        val sx2   = sx1 + statW + gap
+        val frTime = lcTexStatTime?.let { drawTexFitInside(it, sx1, aStats, statW, statsH) }
+        val frSwipe = lcTexStatSwipe?.let { drawTexFitInside(it, sx2, aStats, statW, statsH) }
+
+        // Stat values on card textures (smaller than legacy 1.10× — PNG labels dominate visually)
+        val statValueScale = u * 0.82f * min(lcStretch, 1.18f)
+        labelFont.data.setScale(statValueScale)
+        val valYFallback = aStats + statsH * 0.36f + labelFont.capHeight * 0.5f
+        val valYTime = frTime?.let { it.oy + it.dh * 0.36f + labelFont.capHeight * 0.5f } ?: valYFallback
+        val valYSwipe = frSwipe?.let { it.oy + it.dh * 0.36f + labelFont.capHeight * 0.5f } ?: valYFallback
+        labelFont.color = Color(0.20f, 1f, 1f, 1f)
+        val timeStr = lcFormatTime(session.timerSec)
+        layout.setText(labelFont, timeStr)
+        val timeCx = frTime?.let { it.ox + it.dw * 0.57f } ?: (sx1 + statW * 0.57f)
+        labelFont.draw(batch, timeStr, snapHudPx(timeCx - layout.width / 2f), snapHudPx(valYTime))
+        labelFont.color = Color(0.88f, 0.58f, 1f, 1f)
+        val swipeStr = "${session.swipeCount}"
+        layout.setText(labelFont, swipeStr)
+        val swipeCx = frSwipe?.let { it.ox + it.dw * 0.57f } ?: (sx2 + statW * 0.57f)
+        labelFont.draw(batch, swipeStr, snapHudPx(swipeCx - layout.width / 2f), snapHudPx(valYSwipe))
+
+        // Button textures — uniform scale inside touch rect (avoid horizontal stretch on wide panels)
+        lcTexNextBtn?.let { drawTexFitInside(it, bx, aNextBtn, btnW, btnH) }
+        lcTexBackBtn?.let { drawTexFitInside(it, bx, aBackBtn, btnW, btnH) }
+
+        // "LEVEL" / "COMPLETE!" title
+        bigTitleFont.color = GREEN
+        layout.setText(bigTitleFont, "LEVEL")
+        bigTitleFont.draw(batch, "LEVEL",
+            snapHudPx(cx - layout.width/2f), snapHudPx(aTitle1))
+        layout.setText(bigTitleFont, "COMPLETE!")
+        bigTitleFont.draw(batch, "COMPLETE!",
+            snapHudPx(cx - layout.width/2f), snapHudPx(aTitle2))
+
+        // Footer line only — lc_footer banner removed (baked-in level text overlapped dynamic label).
+        val fbY = frameY - footerH * 1.00f
+        val fbH = footerH * 0.72f
+        smallFont.data.setScale(u * 0.88f * min(lcStretch, 1.14f))
+        smallFont.color = Color(0.20f, 1f, 0.55f, 0.90f)
+        val lvlStr = "LEVEL ${info.levelNumber}  COMPLETED"
+        layout.setText(smallFont, lvlStr)
+        smallFont.draw(batch, lvlStr,
+            snapHudPx(cx - layout.width / 2f),
+            snapHudPx(fbY + fbH / 2f + smallFont.capHeight / 2f))
+
+        batch.end()
+    }
+
+    // ── Level-complete helpers ────────────────────────────────────────────────
+
+    /** Fills a chamfered (octagonal) rectangle — same 3-rect technique as MainMenuScreen. */
+    private fun lcFillChamfered(x: Float, y: Float, w: Float, h: Float, n: Float) {
+        val cn = n.coerceAtMost(w/2f).coerceAtMost(h/2f).coerceAtLeast(0f)
+        sr.rect(x + cn, y, w - cn*2f, h)
+        sr.rect(x, y + cn, cn, h - cn*2f)
+        sr.rect(x + w - cn, y + cn, cn, h - cn*2f)
+    }
+
+    private fun lcStatCard(x: Float, y: Float, w: Float, h: Float, fill: Color, border: Color) {
+        val r = h * 0.18f
+        sr.color = border; lcFillRR(x - 1.5f, y - 1.5f, w + 3f, h + 3f, r + 1.5f)
+        sr.color = fill;   lcFillRR(x, y, w, h, r)
+    }
+
+    private fun lcFillRR(x: Float, y: Float, w: Float, h: Float, r: Float) {
+        val cr = r.coerceAtMost(w/2f).coerceAtMost(h/2f).coerceAtLeast(0f)
+        sr.rect(x + cr, y, w - cr*2f, h)
+        sr.rect(x, y + cr, cr, h - cr*2f)
+        sr.rect(x + w - cr, y + cr, cr, h - cr*2f)
+        sr.circle(x + cr,     y + cr,     cr, 22)
+        sr.circle(x + w - cr, y + cr,     cr, 22)
+        sr.circle(x + cr,     y + h - cr, cr, 22)
+        sr.circle(x + w - cr, y + h - cr, cr, 22)
+    }
+
+    private fun lcDrawStar(cx: Float, cy: Float, outerR: Float, color: Color) {
+        val innerR = outerR * 0.42f
+        val step   = (2.0 * PI / 5.0).toFloat()
+        val start  = (-PI / 2.0).toFloat()
+        sr.color   = color
+        for (i in 0 until 5) {
+            val a1 = start + i * step;  val am = a1 + step/2f;  val a2 = start + (i+1) * step
+            val ox1 = cx + cos(a1.toDouble()).toFloat() * outerR
+            val oy1 = cy + sin(a1.toDouble()).toFloat() * outerR
+            val ix  = cx + cos(am.toDouble()).toFloat() * innerR
+            val iy  = cy + sin(am.toDouble()).toFloat() * innerR
+            val ox2 = cx + cos(a2.toDouble()).toFloat() * outerR
+            val oy2 = cy + sin(a2.toDouble()).toFloat() * outerR
+            sr.triangle(cx, cy, ox1, oy1, ix, iy)
+            sr.triangle(cx, cy, ix, iy, ox2, oy2)
+        }
+    }
+
+    private fun lcFormatTime(sec: Float): String {
+        val total = sec.toInt().coerceAtLeast(0)
+        return "%02d:%02d".format(total/60, total%60)
+    }
+
+    /** Pause overlay chips — uses shared [CyberMenuButton] geometry & palettes. */
+    private fun drawPauseCyberMenuButton(
+        matrix: Matrix4,
+        x: Float,
+        y: Float,
+        w: Float,
+        h: Float,
+        label: String,
+        button: HudButton,
+        ctx: HudLayoutContext,
+        style: CyberMenuButton.Style,
+    ) {
+        buttonBounds[button] = Rectangle(x, y, w, h)
+
+        val u = ctx.uiScale.coerceIn(0.92f, 1.2f)
+
+        sr.projectionMatrix = matrix
+        sr.begin(ShapeRenderer.ShapeType.Filled)
+        CyberMenuButton.draw(sr, x, y, w, h, style)
+        sr.end()
 
         batch.projectionMatrix = matrix
         batch.begin()
-        val ou = ctx.uiScale.coerceIn(0.92f, 1.2f)
-        bigTitleFont.data.setScale(ou * 1.22f)
-
-        bigTitleFont.color = NeonTheme.GOAL_CORE
-        layout.setText(bigTitleFont, "LEVEL COMPLETE!")
-        bigTitleFont.draw(
-            batch, "LEVEL COMPLETE!",
-            snapHudPx((w - layout.width) / 2f),
-            snapHudPx(h / 2f + btnH + gap * 3.2f)
+        btnFont.data.setScale(u * 1.05f)
+        CyberMenuButton.drawLabel(
+            batch, btnFont, layout, label, x, y, w, h, style,
+            snapPx = { snapHudPx(it) },
+            baselineDy = -h * 0.055f,
         )
-
-        labelFont.data.setScale(ou * 1.14f)
-        labelFont.color = NeonTheme.UI_TEXT
-        val timeText = "TIME  ${"%.2f".format(session.timerSec)}S"
-        layout.setText(labelFont, timeText)
-        labelFont.draw(
-            batch, timeText,
-            snapHudPx((w - layout.width) / 2f),
-            snapHudPx(h / 2f + gap * 2.2f)
-        )
-
-        val swipeText = "SWIPES  ${session.swipeCount}"
-        layout.setText(labelFont, swipeText)
-        labelFont.draw(
-            batch, swipeText,
-            snapHudPx((w - layout.width) / 2f),
-            snapHudPx(h / 2f + gap * 1.35f)
-        )
-
         batch.end()
     }
 
     private fun drawOverlayButton(
         matrix: Matrix4, x: Float, y: Float, w: Float, h: Float,
         label: String, button: HudButton, fill: Color, edge: Color,
-        ctx: HudLayoutContext
+        ctx: HudLayoutContext,
+        rounded: Boolean = false,
     ) {
         buttonBounds[button] = Rectangle(x, y, w, h)
 
         sr.projectionMatrix = matrix
         sr.begin(ShapeRenderer.ShapeType.Filled)
 
-        sr.color = Color(edge.r, edge.g, edge.b, 0.12f)
-        sr.rect(x - 3f, y - 3f, w + 6f, h + 6f)
+        if (rounded) {
+            val u = ctx.uiScale.coerceIn(0.92f, 1.2f)
+            val r = min(16f * u, min(w, h) * 0.22f).coerceIn(10f, 22f)
+            sr.color = Color(edge.r, edge.g, edge.b, 0.22f)
+            lcFillRR(x - 3f, y - 3f, w + 6f, h + 6f, r + 3f)
+            sr.color = edge
+            lcFillRR(x - 1f, y - 1f, w + 2f, h + 2f, r + 1f)
+            sr.color = fill
+            val ir = (r - 2f).coerceIn(6f, r)
+            lcFillRR(x + 2f, y + 2f, w - 4f, h - 4f, ir)
+        } else {
+            sr.color = Color(edge.r, edge.g, edge.b, 0.12f)
+            sr.rect(x - 3f, y - 3f, w + 6f, h + 6f)
 
-        sr.color = edge
-        sr.rect(x, y, w, h)
+            sr.color = edge
+            sr.rect(x, y, w, h)
 
-        sr.color = fill
-        sr.rect(x + 2.5f, y + 2.5f, w - 5f, h - 5f)
+            sr.color = fill
+            sr.rect(x + 2.5f, y + 2.5f, w - 5f, h - 5f)
+        }
 
         sr.end()
 
         batch.projectionMatrix = matrix
         batch.begin()
         val u = ctx.uiScale.coerceIn(0.92f, 1.2f)
-        btnFont.data.setScale(u * 1.14f)
+        btnFont.data.setScale(if (rounded) u * 1.02f else u * 1.14f)
         btnFont.color = NeonTheme.UI_TEXT
         layout.setText(btnFont, label)
         btnFont.draw(
@@ -1065,10 +1504,19 @@ class HudRenderer {
         lifelineInactiveTexture?.dispose()
         topHudBgTexture?.dispose()
         pauseButtonTexture?.dispose()
+        lcTexNextBtn?.dispose()
+        lcTexBackBtn?.dispose()
+        lcTexStatTime?.dispose()
+        lcTexStatSwipe?.dispose()
+        lcTexLevelCompleteBg?.dispose()
+        lcTexStarFilled?.dispose()
+        lcTexStarEmpty?.dispose()
     }
 
     companion object {
         private const val TAG = "HudRenderer"
+        private const val LEVEL_COMPLETE_BACKDROP = "textures/Level_complete.png"
+        private const val LEVEL_COMPLETE_BACKDROP_CAP_PX = 4096
         /** Static cuts from League Orbitron; required on Android (variable TTF is unreliable with FreeType). */
         private const val ORBITRON_STATIC_MEDIUM = "fonts/orbitron_medium.ttf"
         private const val ORBITRON_STATIC_BOLD = "fonts/orbitron_bold.ttf"

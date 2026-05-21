@@ -15,6 +15,7 @@ import com.badlogic.gdx.graphics.glutils.ShapeRenderer
 import com.badlogic.gdx.math.Matrix4
 import com.badlogic.gdx.math.Rectangle
 import com.gravityshift.core.GravityShiftGame
+import com.gravityshift.core.game.rendering.CyberMenuButton
 import com.gravityshift.core.game.rendering.NeonTheme
 import kotlin.math.PI
 import kotlin.math.cos
@@ -123,12 +124,16 @@ class MainMenuScreen(private val game: GravityShiftGame) : ScreenAdapter() {
         val btnW     = (w * 0.78f).coerceIn(220f, 460f)
         val btnH     = (sH * 0.088f).coerceIn(50f, 86f)
         val btnX     = (w - btnW) / 2f
-        val shear    = (btnH * 0.22f).coerceIn(7f, 14f)
         val hudH     = sH * 0.102f
         val badgeH   = (sH * 0.050f).coerceIn(28f, 46f)
-        val badgeW   = btnW * 0.68f
+        // Measure the badge text so the box always fits it on every screen size
+        val worldStr = "WORLD $hudWorld  ·  LVL ${"$hudLevel".padStart(2, '0')}"
+        layout.setText(smallFont, worldStr)
+        val badgePad = (w * 0.07f).coerceIn(24f, 56f)
+        val badgeW   = (layout.width + badgePad * 2f).coerceAtLeast(btnW * 0.50f)
         val badgeX   = (w - badgeW) / 2f
-        val badgeY2  = sBot + hudH + sH * 0.013f   // always above the HUD bar
+        val badgeY2   = sBot + hudH + sH * 0.013f   // always above the HUD bar
+        val dotRadius = badgeH * 0.16f
         val setY     = sBot + sH * 0.190f
         val playY    = sBot + sH * 0.298f
         val statusH  = sH * 0.044f
@@ -246,17 +251,8 @@ class MainMenuScreen(private val game: GravityShiftGame) : ScreenAdapter() {
         sr.color = Color(1f, 1f, 1f, 0.28f);       sr.circle(cx - orbR * 0.28f, orbCy + orbR * 0.28f, orbR * 0.10f, 12)
 
         // ── 8. Buttons ────────────────────────────────────────────────────────
-        val pulse = 0.82f + 0.18f * sin(t.toDouble() * 2.6).toFloat()
-        drawParaBtn(sr, btnX, playY, btnW, btnH, shear,
-            fill    = Color(0f, 0.46f, 0.70f, 0.95f),
-            border  = Color(0f, pulse, 0.52f * pulse, 1f),
-            glow    = Color(0f, 0.80f, 0.40f, 0.22f * pulse),
-            shimmer = true)
-        drawParaBtn(sr, btnX, setY, btnW, btnH, shear,
-            fill    = Color(0.04f, 0.03f, 0.13f, 0.95f),
-            border  = NeonTheme.HUD_RIM_PURPLE,
-            glow    = Color(0.36f, 0.12f, 0.76f, 0.13f),
-            shimmer = false)
+        CyberMenuButton.draw(sr, btnX, playY, btnW, btnH, CyberMenuButton.Style.CYAN_PRIMARY)
+        CyberMenuButton.draw(sr, btnX, setY, btnW, btnH, CyberMenuButton.Style.PURPLE_SECONDARY)
 
         // ── 9. Divider line (gradient approximation) ──────────────────────────
         val divHW = w * 0.26f
@@ -274,10 +270,10 @@ class MainMenuScreen(private val game: GravityShiftGame) : ScreenAdapter() {
         sr.rect(badgeX, badgeY2 + badgeH - 1.2f, badgeW, 1.2f)
         sr.rect(badgeX, badgeY2, 1.2f, badgeH)
         sr.rect(badgeX + badgeW - 1.2f, badgeY2, 1.2f, badgeH)
-        val dotPulse = 0.4f + 0.6f * ((sin(t.toDouble() * TWO_PI / 1.5).toFloat() + 1f) / 2f)
-        val dotRadius = badgeH * 0.16f
+        val dotPulse  = 0.4f + 0.6f * ((sin(t.toDouble() * TWO_PI / 1.5).toFloat() + 1f) / 2f)
         sr.color = Color(0f, 1f, 0.53f, dotPulse)
-        sr.circle(badgeX - dotRadius - 6f, badgeY2 + badgeH / 2f, dotRadius, 10)
+        // Dot sits inside the left edge of the badge so it never overlaps text on any screen size
+        sr.circle(badgeX + dotRadius + 8f, badgeY2 + badgeH / 2f, dotRadius, 10)
 
         // ── 11. Bottom HUD bar ────────────────────────────────────────────────
         sr.color = Color(bg.r, bg.g, bg.b * 1.7f, 0.97f); sr.rect(0f, sBot, w, hudH)
@@ -355,23 +351,18 @@ class MainMenuScreen(private val game: GravityShiftGame) : ScreenAdapter() {
         titleFont.color = NeonTheme.UI_TITLE
         titleFont.draw(batch, funnText, funnX, funnY)
 
-        // PLAY label
-        buttonFont.color = Color(0f, 0f, 0f, 1f)
-        val playLabel = "> PLAY"
-        layout.setText(buttonFont, playLabel)
-        buttonFont.draw(batch, playLabel, cx - layout.width / 2f, playY + btnH / 2f + layout.height / 2f)
-
-        // SETTINGS label
-        buttonFont.color = Color(0.72f, 0.50f, 1f, 1f)
-        val setLabel = "SETTINGS"
-        layout.setText(buttonFont, setLabel)
-        buttonFont.draw(batch, setLabel, cx - layout.width / 2f, setY + btnH / 2f + layout.height / 2f)
+        // PLAY / SETTINGS — shared cyber chip chrome + centred labels
+        CyberMenuButton.drawLabel(batch, buttonFont, layout, "PLAY", btnX, playY, btnW, btnH, CyberMenuButton.Style.CYAN_PRIMARY)
+        CyberMenuButton.drawLabel(batch, buttonFont, layout, "SETTINGS", btnX, setY, btnW, btnH, CyberMenuButton.Style.PURPLE_SECONDARY)
 
         // World badge — single centred line
-        val worldStr = "WORLD $hudWorld  ·  LVL ${"$hudLevel".padStart(2, '0')}"
+        // worldStr + layout already measured above (used to size the badge)
         layout.setText(smallFont, worldStr)
         smallFont.color = Color(0f, 1f, 0.53f, 1f)
-        smallFont.draw(batch, worldStr, cx - layout.width / 2f,
+        // Centre the text in the badge, nudged right to clear the dot indicator
+        val dotClearance = dotRadius * 2f + 12f
+        smallFont.draw(batch, worldStr,
+            cx - layout.width / 2f + dotClearance / 2f,
             badgeY2 + badgeH / 2f + smallFont.capHeight / 2f)
 
         // Bottom HUD stats
@@ -386,10 +377,10 @@ class MainMenuScreen(private val game: GravityShiftGame) : ScreenAdapter() {
             val scx = w / 3f * idx + w / 6f
             layout.setText(tinyFont, label)
             tinyFont.color = Color(0f, 0.96f, 1f, 0.36f)
-            tinyFont.draw(batch, label, scx - layout.width / 2f, hudMidY + tinyFont.lineHeight * 0.55f)
+            tinyFont.draw(batch, label, scx - layout.width / 2f, hudMidY + smallFont.capHeight + tinyFont.lineHeight * 1.1f)
             layout.setText(smallFont, value)
             smallFont.color = Color(0f, 0.96f, 1f, 0.82f)
-            smallFont.draw(batch, value, scx - layout.width / 2f, hudMidY - tinyFont.lineHeight * 0.05f)
+            smallFont.draw(batch, value, scx - layout.width / 2f, hudMidY + smallFont.capHeight * 0.2f)
         }
 
         batch.end()
@@ -415,32 +406,6 @@ class MainMenuScreen(private val game: GravityShiftGame) : ScreenAdapter() {
         sr.color = Color(0f, 0.96f, 1f, 0.13f)
         sr.rect(inX, oy - thick2 / 2f, absSzX * 0.6f, thick2)
         sr.rect(ox - thick2 / 2f, inY, thick2, absSzY * 0.6f)
-    }
-
-    // ── Parallelogram button ───────────────────────────────────────────────────
-    // Vertices: A=(x+shear,y+h) B=(x+w,y+h) C=(x+w-shear,y) D=(x,y)
-    private fun drawParaBtn(
-        sr: ShapeRenderer,
-        x: Float, y: Float, w: Float, h: Float, shear: Float,
-        fill: Color, border: Color, glow: Color, shimmer: Boolean
-    ) {
-        sr.color = glow;  sr.rect(x - 10f, y - 10f, w + 20f, h + 20f)
-        sr.color = fill
-        sr.triangle(x + shear, y + h, x + w, y + h, x, y)
-        sr.triangle(x + w, y + h, x + w - shear, y, x, y)
-        sr.color = border
-        sr.rectLine(x + shear, y + h, x + w,         y + h, 2f)
-        sr.rectLine(x,         y,     x + w - shear,  y,    2f)
-        sr.rectLine(x,         y,     x + shear,      y + h, 2f)
-        sr.rectLine(x + w - shear, y, x + w,          y + h, 2f)
-        if (shimmer) {
-            val prog  = (t * 0.33f) % 1f
-            val shimX = x + prog * (w + w * 0.4f) - w * 0.2f
-            val shimW = w * 0.20f
-            sr.color = Color(1f, 1f, 1f, 0.07f)
-            sr.triangle(shimX + shear, y + h, shimX + shimW, y + h, shimX, y)
-            sr.triangle(shimX + shimW, y + h, shimX + shimW - shear, y, shimX, y)
-        }
     }
 
     private fun levelToWorld(level: Int) = when {

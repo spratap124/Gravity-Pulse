@@ -18,6 +18,8 @@ import com.gravityshift.core.game.persistence.SaveManager
 import com.gravityshift.core.game.rendering.NeonTheme
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.sin
 
 private enum class TileState { LOCKED, UNLOCKED, COMPLETED, PERFECT, CURRENT }
@@ -92,7 +94,7 @@ class LevelSelectScreen(
             return true
         }
         override fun touchDragged(sx: Int, sy: Int, p: Int): Boolean {
-            val dy = sy.toFloat() - lastTouchY
+            val dy = lastTouchY - sy.toFloat()   // negate: screen-y is top-down, world-y is bottom-up
             if (!isDragging && abs(sy.toFloat() - touchStartY) > 18f) isDragging = true
             if (isDragging) { scrollY = (scrollY + dy).coerceIn(0f, maxScroll); scrollVel = dy }
             lastTouchY = sy.toFloat(); return true
@@ -194,19 +196,19 @@ class LevelSelectScreen(
 
         // ── Fixed overlay bars ──────────────────────────────────────────────────
         // Top bar
-        sr.color = Color(0.012f, 0.032f, 0.072f, 0.97f)
+        sr.color = Color(0.012f, 0.032f, 0.072f, 1f)
         sr.rect(0f, topBarY, w, topBarH + sTop)
         sr.color = Color(0f, 0.96f, 1f, 0.09f)
         sr.rect(0f, topBarY - 1.2f, w, 1.2f)
 
         // World banner
-        sr.color = Color(0f, 0.96f, 1f, 0.035f)
+        sr.color = Color(0.010f, 0.028f, 0.065f, 1f)
         sr.rect(0f, bannerY, w, bannerH)
         sr.color = Color(0f, 0.96f, 1f, 0.08f)
         sr.rect(0f, bannerY - 1f, w, 1f)
 
         // Bottom HUD
-        sr.color = Color(bg.r, bg.g * 1.4f, bg.b * 1.6f, 0.97f)
+        sr.color = Color(bg.r, bg.g * 1.4f, bg.b * 1.6f, 1f)
         sr.rect(0f, sBot, w, botHudH)
         sr.color = Color(0f, 0.96f, 1f, 0.10f)
         sr.rect(0f, sBot + botHudH - 1f, w, 1.2f)
@@ -225,33 +227,17 @@ class LevelSelectScreen(
         drawBorder(bx, by, btnW, btnH, 1f)
         backRect.set(bx, by, btnW, btnH)
 
-        // World pips
-        val pipR = (topBarH * 0.20f).coerceIn(8f, 16f)
-        val pipGap = pipR * 0.65f
-        var px = w - w * 0.04f - (3 * pipR * 2 + 2 * pipGap)
-        for (i in 0..2) {
-            val pcx = px + pipR; val pcy = topBarY + topBarH / 2f
-            val active = i == 0
-            sr.color = if (active) Color(0f, 0.96f, 1f, 0.85f) else Color(0f, 0.96f, 1f, 0.28f)
-            sr.circle(pcx, pcy, pipR, 24)
-            sr.color = Color(0.012f, 0.032f, 0.072f, 1f)
-            sr.circle(pcx, pcy, pipR - 1.2f, 24)
-            if (active) {
-                sr.color = Color(0f, 0.96f, 1f, 0.18f)
-                sr.circle(pcx, pcy, pipR - 1.2f, 24)
-            }
-            px += pipR * 2 + pipGap
-        }
-
         sr.end()
 
         // ── Text pass ───────────────────────────────────────────────────────────
         batch.projectionMatrix = mat
         batch.begin()
 
-        drawTopBarText(w, sTop, topBarY, topBarH, bx, by, btnW, btnH, pipR, pipGap)
+        clippedToScrollingGrid(gridBot, bannerY) {
+            drawTileText(gridBot, bannerY)
+        }
+        drawTopBarText(w, sTop, topBarY, topBarH, bx, by, btnW, btnH)
         drawBannerText(w, bannerY, bannerH)
-        drawTileText(gridBot, gridTop)
         drawBottomHud(w, sBot, botHudH)
 
         batch.end()
@@ -353,27 +339,15 @@ class LevelSelectScreen(
     private fun drawTopBarText(
         w: Float, @Suppress("UNUSED_PARAMETER") sTop: Float, topBarY: Float, topBarH: Float,
         bx: Float, by: Float, btnW: Float, btnH: Float,
-        pipR: Float, pipGap: Float
     ) {
-        val cx     = w / 2f
+        val cx = w / 2f
         val barMid = topBarY + topBarH / 2f
 
-        tinyFont.color = Color(0f, 0.96f, 1f, 0.42f)
-        drawCentered(tinyFont, "// NAVIGATION", cx, barMid + tinyFont.lineHeight * 0.90f)
-
         titleFont.color = Color(0.90f, 0.96f, 1f, 1f)
-        drawCentered(titleFont, "SELECT LEVEL", cx, barMid + tinyFont.lineHeight * 0.05f)
+        drawCentered(titleFont, "SELECT LEVEL", cx, barMid + titleFont.capHeight * 0.38f)
 
         labelFont.color = Color(0f, 0.96f, 1f, 0.95f)
         drawCentered(labelFont, "< BACK", bx + btnW / 2f, by + btnH / 2f + labelFont.capHeight / 2f)
-
-        var px = w - w * 0.04f - (3 * pipR * 2 + 2 * pipGap)
-        for (i in 0..2) {
-            val pcx = px + pipR
-            tinyFont.color = if (i == 0) Color(0f, 0.96f, 1f, 1f) else Color(0f, 0.96f, 1f, 0.34f)
-            drawCentered(tinyFont, "W${i + 1}", pcx, topBarY + topBarH / 2f + tinyFont.capHeight / 2f)
-            px += pipR * 2 + pipGap
-        }
     }
 
     // ── Banner text ──────────────────────────────────────────────────────────────
@@ -402,10 +376,10 @@ class LevelSelectScreen(
         labelFont.draw(batch, "$cleared / $totalLevels CLEARED", x, ty)
     }
 
-    // ── Tile text ────────────────────────────────────────────────────────────────
-    private fun drawTileText(gridBot: Float, gridTop: Float) {
+    // ── Tile text (clipped to scrolling strip by [clippedToScrollingGrid]) ───────
+    private fun drawTileText(gridBot: Float, bannerY: Float) {
         for ((rect, tile) in cellBounds) {
-            if (rect.y + rect.height < gridBot || rect.y > gridTop) continue
+            if (rect.y + rect.height < gridBot || rect.y >= bannerY) continue
             val cx = rect.x + rect.width / 2f
             val cy = rect.y + rect.height / 2f
             val sz = rect.width
@@ -482,19 +456,48 @@ class LevelSelectScreen(
             val s = bestTimeSec.toInt(); "%02d:%02d".format(s / 60, s % 60)
         } else "--:--"
 
-        val hudMidY = sBot + botHudH * 0.52f
+        val hudTopPad = (botHudH * 0.13f).coerceIn(10f, 26f)
+        val hudMidY = sBot + botHudH * 0.50f
         val items = listOf(
             "CLEARED"  to "%02d/%d".format(cleared, totalLevels),
             "STARS"    to "★ $totalSt/${totalLevels * 3}",
             "BEST RUN" to bestStr
         )
         items.forEachIndexed { idx, (label, value) ->
-            val scx = w / 3f * idx + w / 6f
+            val scx    = w / 3f * idx + w / 6f
+            val labelY = hudMidY + labelFont.capHeight + tinyFont.lineHeight * 1.1f - hudTopPad
+            val valueY = hudMidY + labelFont.capHeight * 0.2f - hudTopPad
             tinyFont.color = Color(0f, 0.96f, 1f, 0.36f)
-            drawCentered(tinyFont, label, scx, hudMidY + tinyFont.lineHeight * 0.58f)
+            drawCentered(tinyFont, label, scx, labelY)
             labelFont.color = if (label == "STARS") Color(1f, 0.84f, 0.10f, 0.90f)
                               else Color(0f, 0.96f, 1f, 0.85f)
-            drawCentered(labelFont, value, scx, hudMidY - tinyFont.lineHeight * 0.04f)
+            drawCentered(labelFont, value, scx, valueY)
+        }
+    }
+
+    /**
+     * GL scissor in window pixels for the scrolling grid band `[gridBot .. bannerY)` (y‑up math space).
+     * Level digits use baselines above tile centres, so without clipping they could paint over the sticky
+     * world banner text even when drawn before the banner pass.
+     */
+    private inline fun clippedToScrollingGrid(gridBot: Float, bannerY: Float, crossinline draw: () -> Unit) {
+        batch.flush()
+        val band = bannerY - gridBot
+        if (band <= 0f) {
+            draw()
+            return
+        }
+        val wPix = kotlin.math.max(1, Gdx.graphics.width)
+        val hPix = kotlin.math.max(1, Gdx.graphics.height)
+        val ySci = floor(gridBot.toDouble()).toInt().coerceIn(0, kotlin.math.max(0, hPix - 1))
+        val hSci = ceil(band.toDouble()).toInt().coerceIn(1, hPix - ySci)
+        try {
+            Gdx.gl.glEnable(GL20.GL_SCISSOR_TEST)
+            Gdx.gl.glScissor(0, ySci, wPix, hSci)
+            draw()
+            batch.flush()
+        } finally {
+            Gdx.gl.glDisable(GL20.GL_SCISSOR_TEST)
         }
     }
 
